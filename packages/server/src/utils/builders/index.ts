@@ -81,6 +81,12 @@ const assertSafeBuildFields = (application: ApplicationNested) => {
 	}
 };
 
+// Uploaded-code apps get a tightened builder allowlist: buildpack-style
+// builders auto-detect and pull arbitrary packages from the internet, which
+// turns a zip upload into a supply-chain vector. Dockerfile keeps the build
+// steps explicit and reviewable, static needs no build at all.
+export const DROP_ALLOWED_BUILD_TYPES = ["dockerfile", "static"] as const;
+
 export const getBuildCommand = async (rawApplication: ApplicationNested) => {
 	const application = await withResolvedVaultRefs(rawApplication);
 	let command = "";
@@ -88,6 +94,16 @@ export const getBuildCommand = async (rawApplication: ApplicationNested) => {
 	if (application.sourceType !== "docker") {
 		assertSafeBuildFields(application);
 		const { buildType } = application;
+		if (
+			application.sourceType === "drop" &&
+			!DROP_ALLOWED_BUILD_TYPES.includes(
+				buildType as (typeof DROP_ALLOWED_BUILD_TYPES)[number],
+			)
+		) {
+			throw new Error(
+				`Build type "${buildType}" is not allowed for uploaded code. Use "dockerfile" or "static".`,
+			);
+		}
 		switch (buildType) {
 			case "nixpacks":
 				command = getNixpacksCommand(application);

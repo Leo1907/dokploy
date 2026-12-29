@@ -10,6 +10,7 @@ export * from "./lib/logger";
 export * from "./services/account-deletion";
 export * from "./services/admin";
 export * from "./services/agent-metrics";
+export * from "./services/agent-review";
 export * from "./services/application";
 export * from "./services/azure-devops";
 export * from "./services/backup";

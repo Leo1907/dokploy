@@ -35,6 +35,14 @@ import {
 	stopService,
 	stopServiceRemote,
 	unzipDrop,
+	DROP_ALLOWED_BUILD_TYPES,
+	checkDeployGate,
+	computeApplicationCodeHash,
+	createPendingCodeReview,
+	getLatestCodeReview,
+	runAgentReview,
+	setCodeReviewRunning,
+	updateCodeReviewResult,
 	updateApplication,
 	updateApplicationStatus,
 	updateDeploymentStatus,
@@ -72,8 +80,10 @@ import {
 	apiCreateApplication,
 	apiDeployApplication,
 	apiFindOneApplication,
+	apiFindOneCodeReview,
 	apiRedeployApplication,
 	apiReloadApplication,
+	apiRunCodeReview,
 	apiSaveAzureDevopsProvider,
 	apiSaveBitbucketProvider,
 	apiSaveBuildType,
@@ -481,6 +491,13 @@ export const applicationRouter = createTRPCRouter({
 				deployment: ["create"],
 			});
 			const application = await findApplicationById(input.applicationId);
+			const gate = await checkDeployGate(application);
+			if (!gate.allowed) {
+				throw new TRPCError({
+					code: "PRECONDITION_FAILED",
+					message: gate.reason,
+				});
+			}
 			const jobData: DeploymentJob = {
 				applicationId: input.applicationId,
 				titleLog: input.title || "Rebuild deployment",
@@ -545,6 +562,22 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			const existingApplication = await findApplicationById(
+				input.applicationId,
+			);
+			if (
+				existingApplication.sourceType === "drop" &&
+				!DROP_ALLOWED_BUILD_TYPES.includes(
+					input.buildType as (typeof DROP_ALLOWED_BUILD_TYPES)[number],
+				)
+			) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message:
+						`Build type "${input.buildType}" is not allowed for uploaded code. ` +
+						'Use "dockerfile" or "static".',
+				});
+			}
 			await updateApplication(input.applicationId, {
 				buildType: input.buildType,
 				dockerfile: input.dockerfile,
@@ -952,6 +985,13 @@ export const applicationRouter = createTRPCRouter({
 				deployment: ["create"],
 			});
 			const application = await findApplicationById(input.applicationId);
+			const gate = await checkDeployGate(application);
+			if (!gate.allowed) {
+				throw new TRPCError({
+					code: "PRECONDITION_FAILED",
+					message: gate.reason,
+				});
+			}
 			const jobData: DeploymentJob = {
 				applicationId: input.applicationId,
 				titleLog: input.title || "Manual deployment",
@@ -1147,38 +1187,78 @@ export const applicationRouter = createTRPCRouter({
 				dropBuildPath: dropBuildPath || "",
 			});
 
-			await unzipDrop(zipFile, app);
-			const jobData: DeploymentJob = {
-				applicationId: app.applicationId,
-				titleLog: "Manual deployment",
-				descriptionLog: "",
-				type: "deploy",
-				applicationType: "application",
-				server: !!app.serverId,
-				serverId: app.serverId ?? undefined,
-			};
-			if (IS_CLOUD && app.serverId) {
-				deploy(jobData).catch((error) => {
-					console.error("Background deployment failed:", error);
-				});
-				return true;
-			}
-
-			await myQueue.add(
-				"deployments",
-				{ ...jobData },
+			const extraction = await unzipDrop(zipFile, app);
+			const review = await createPendingCodeReview(
+				applicationId,
+				extraction.codeHash,
 				{
-					removeOnComplete: true,
-					removeOnFail: true,
+					fileCount: extraction.fileCount,
+					totalBytes: extraction.totalBytes,
 				},
 			);
 			await audit(ctx, {
-				action: "deploy",
+				action: "create",
 				resourceType: "application",
 				resourceId: app.applicationId,
 				resourceName: app.appName,
 			});
-			return true;
+			return {
+				codeReviewId: review.codeReviewId,
+				codeHash: extraction.codeHash,
+				fileCount: extraction.fileCount,
+				totalBytes: extraction.totalBytes,
+			};
+		}),
+
+	runCodeReview: protectedProcedure
+		.input(apiRunCodeReview)
+		.mutation(async ({ input, ctx }) => {
+			await checkServicePermissionAndAccess(ctx, input.applicationId, {
+				deployment: ["create"],
+			});
+			const app = await findApplicationById(input.applicationId);
+			if (app.sourceType !== "drop") {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Code review only applies to uploaded code",
+				});
+			}
+			const codeHash = await computeApplicationCodeHash(app);
+			let review = await getLatestCodeReview(input.applicationId);
+			if (!review || review.status !== "pending") {
+				review = await createPendingCodeReview(app.applicationId, codeHash, {
+					fileCount: 0,
+					totalBytes: 0,
+				});
+			}
+			await setCodeReviewRunning(review.codeReviewId);
+			const result = await runAgentReview({
+				appName: app.appName,
+				name: app.name,
+			});
+			await updateCodeReviewResult(review.codeReviewId, result, codeHash);
+			await audit(ctx, {
+				action: "update",
+				resourceType: "application",
+				resourceId: app.applicationId,
+				resourceName: app.appName,
+			});
+			return {
+				codeReviewId: review.codeReviewId,
+				verdict: result.verdict,
+				summary: result.summary,
+				findings: result.findings,
+				engine: result.engine,
+				codeHash,
+			};
+		}),
+
+	getCodeReview: protectedProcedure
+		.input(apiFindOneCodeReview)
+		.query(async ({ input, ctx }) => {
+			await checkServiceAccess(ctx, input.applicationId, "read");
+			const review = await getLatestCodeReview(input.applicationId);
+			return review ?? null;
 		}),
 	updateTraefikConfig: protectedProcedure
 		.input(z.object({ applicationId: z.string(), traefikConfig: z.string() }))

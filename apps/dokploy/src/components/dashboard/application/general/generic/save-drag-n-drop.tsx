@@ -1,5 +1,11 @@
 import { standardSchemaResolver as zodResolver } from "@hookform/resolvers/standard-schema";
-import { FileArchive, TrashIcon } from "lucide-react";
+import {
+	FileArchive,
+	ShieldAlert,
+	ShieldCheck,
+	ShieldQuestion,
+	TrashIcon,
+} from "lucide-react";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -21,11 +27,43 @@ interface Props {
 	applicationId: string;
 }
 
+const StatusBadge = ({ status }: { status: string | null | undefined }) => {
+	if (status === "approved") {
+		return (
+			<span className="flex items-center gap-1.5 text-sm font-medium text-emerald-600">
+				<ShieldCheck className="size-4" /> Approved
+			</span>
+		);
+	}
+	if (status === "rejected") {
+		return (
+			<span className="flex items-center gap-1.5 text-sm font-medium text-red-500">
+				<ShieldAlert className="size-4" /> Rejected
+			</span>
+		);
+	}
+	if (status === "running") {
+		return (
+			<span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+				<ShieldQuestion className="size-4 animate-pulse" /> Reviewing…
+			</span>
+		);
+	}
+	return (
+		<span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+			<ShieldQuestion className="size-4" /> Pending review
+		</span>
+	);
+};
+
 export const SaveDragNDrop = ({ applicationId }: Props) => {
 	const { data, refetch } = api.application.one.useQuery({ applicationId });
 
 	const { mutateAsync, isPending } =
 		api.application.dropDeployment.useMutation();
+
+	const reviewQuery = api.application.getCodeReview.useQuery({ applicationId });
+	const runReview = api.application.runCodeReview.useMutation();
 
 	const form = useForm({
 		defaultValues: { dropBuildPath: "" },
@@ -52,13 +90,17 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 
 		await mutateAsync(formData)
 			.then(async () => {
-				toast.success("Deployment saved");
+				toast.success("Code uploaded — run the review before deploying");
 				await refetch();
+				await reviewQuery.refetch();
 			})
 			.catch(() => {
-				toast.error("Error saving the deployment");
+				toast.error("Error uploading the code");
 			});
 	};
+
+	const review = reviewQuery.data;
+	const findings = Array.isArray(review?.findings) ? review.findings : [];
 
 	return (
 		<Form {...form}>
@@ -93,7 +135,7 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 											name={field.name}
 											onBlur={field.onBlur}
 											dropMessage="Drop a .zip or click to browse"
-											hint="The archive is extracted and built like a repository"
+											hint="The archive is extracted, reviewed, then built like a repository"
 											accept=".zip"
 											onChange={(e) => {
 												if (e instanceof FileList) {
@@ -139,8 +181,75 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 						isLoading={isPending}
 						disabled={!zip || isPending}
 					>
-						Deploy
+						Upload
 					</Button>
+				</div>
+
+				<div className="rounded-lg border p-4 space-y-3">
+					<div className="flex items-center justify-between gap-4">
+						<div className="flex items-center gap-2 min-w-0">
+							<StatusBadge status={review?.status} />
+						</div>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="w-fit"
+							isLoading={runReview.isPending}
+							disabled={runReview.isPending}
+							onClick={async () => {
+								try {
+									const result = await runReview.mutateAsync({
+										applicationId,
+									});
+									if (result.verdict === "approved") {
+										toast.success(result.summary);
+									} else {
+										toast.error(result.summary);
+									}
+									await reviewQuery.refetch();
+								} catch {
+									toast.error("Code review failed");
+								}
+							}}
+						>
+							Review code
+						</Button>
+					</div>
+
+					{review?.summary && (
+						<p className="text-sm text-muted-foreground">{review.summary}</p>
+					)}
+
+					{review?.status === "approved" && (
+						<p className="text-sm text-emerald-600">
+							This code version is approved — deploy it from the Deployments
+							tab.
+						</p>
+					)}
+
+					{review?.status === "rejected" && findings.length > 0 && (
+						<ul className="space-y-1.5">
+							{findings.map((finding, index) => (
+								<li
+									key={`${finding.file}-${finding.rule}-${index}`}
+									className="text-sm leading-5"
+								>
+									<span
+										className={
+											finding.severity === "critical"
+												? "font-medium text-red-500"
+												: "font-medium text-amber-500"
+										}
+									>
+										{finding.severity}
+									</span>{" "}
+									<span className="font-mono text-xs">{finding.file}</span>{" "}
+									— {finding.reason}
+								</li>
+							))}
+						</ul>
+					)}
 				</div>
 			</form>
 		</Form>
