@@ -9,12 +9,14 @@ import {
 	createApplication,
 	createDomain,
 	createPendingCodeReview,
+	createPort,
 	DROP_ALLOWED_BUILD_TYPES,
 	deleteAllMiddlewares,
 	disableHighAvailability,
 	enableHighAvailability,
 	findApplicationById,
 	findEnvironmentById,
+	findFreePublishedPort,
 	findPreviewDeploymentsByApplicationId,
 	findProjectById,
 	generateTraefikMeDomain,
@@ -153,6 +155,23 @@ export const applicationRouter = createTRPCRouter({
 				const newApplication = await createApplication(input);
 
 				await addNewService(ctx, newApplication.applicationId);
+
+				try {
+					const publishedPort = await findFreePublishedPort();
+					await createPort({
+						applicationId: newApplication.applicationId,
+						publishedPort,
+						publishMode: "host",
+						targetPort: 3000,
+						protocol: "tcp",
+					});
+				} catch (portError) {
+					console.error(
+						"Failed to auto-allocate the external port for the new application",
+						portError,
+					);
+				}
+
 				await audit(ctx, {
 					action: "create",
 					resourceType: "application",

@@ -1,6 +1,7 @@
 import {
 	createPort,
 	finPortById,
+	isPublishedPortTaken,
 	removePortById,
 	updatePortById,
 } from "@dokploy/server";
@@ -18,10 +19,16 @@ export const portRouter = createTRPCRouter({
 	create: protectedProcedure
 		.input(apiCreatePort)
 		.mutation(async ({ input, ctx }) => {
-			try {
-				await checkServicePermissionAndAccess(ctx, input.applicationId, {
-					service: ["create"],
+			await checkServicePermissionAndAccess(ctx, input.applicationId, {
+				service: ["create"],
+			});
+			if (await isPublishedPortTaken(input.publishedPort)) {
+				throw new TRPCError({
+					code: "CONFLICT",
+					message: `Port ${input.publishedPort} is already in use by another application. Use the allocated port or ask for a new one.`,
 				});
+			}
+			try {
 				const port = await createPort(input);
 				await audit(ctx, {
 					action: "create",
@@ -93,6 +100,15 @@ export const portRouter = createTRPCRouter({
 				port.application.applicationId,
 				{ service: ["create"] },
 			);
+			if (
+				input.publishedPort !== port.publishedPort &&
+				(await isPublishedPortTaken(input.publishedPort, input.portId))
+			) {
+				throw new TRPCError({
+					code: "CONFLICT",
+					message: `Port ${input.publishedPort} is already in use by another application. Pick a different port.`,
+				});
+			}
 			try {
 				const result = await updatePortById(input.portId, input);
 				await audit(ctx, {
