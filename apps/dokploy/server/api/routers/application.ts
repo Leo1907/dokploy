@@ -3,9 +3,13 @@ import {
 	assertRepositorySourceAllowed,
 	assertResourceLimitsWrite,
 	assertServiceCredentialAccess,
+	checkDeployGate,
 	clearOldDeployments,
+	computeApplicationCodeHash,
 	createApplication,
 	createDomain,
+	createPendingCodeReview,
+	DROP_ALLOWED_BUILD_TYPES,
 	deleteAllMiddlewares,
 	disableHighAvailability,
 	enableHighAvailability,
@@ -19,6 +23,7 @@ import {
 	getForwardAuthSettings,
 	getHighAvailabilityReplicas,
 	getHighAvailabilityStatus,
+	getLatestCodeReview,
 	getWebServerSettings,
 	IS_CLOUD,
 	mechanizeDockerContainer,
@@ -30,21 +35,16 @@ import {
 	removePreviewDeployment,
 	removeService,
 	removeTraefikConfig,
+	runAgentReview,
+	setCodeReviewRunning,
 	startService,
 	startServiceRemote,
 	stopService,
 	stopServiceRemote,
 	unzipDrop,
-	DROP_ALLOWED_BUILD_TYPES,
-	checkDeployGate,
-	computeApplicationCodeHash,
-	createPendingCodeReview,
-	getLatestCodeReview,
-	runAgentReview,
-	setCodeReviewRunning,
-	updateCodeReviewResult,
 	updateApplication,
 	updateApplicationStatus,
+	updateCodeReviewResult,
 	updateDeploymentStatus,
 	writeConfig,
 	writeConfigRemote,
@@ -55,6 +55,7 @@ import {
 	addNewService,
 	assertElevatedMember,
 	assertNoTraefikLabels,
+	assertSourceTypeAllowed,
 	checkEnvironmentAccess,
 	checkServiceAccess,
 	checkServiceCreationAccess,
@@ -118,6 +119,8 @@ export const applicationRouter = createTRPCRouter({
 				const project = await findProjectById(environment.projectId);
 
 				await checkServiceCreationAccess(ctx, environment);
+
+				await assertSourceTypeAllowed(ctx, input.sourceType || "github");
 
 				const webServerSettings = await getWebServerSettings();
 				if (
@@ -492,6 +495,12 @@ export const applicationRouter = createTRPCRouter({
 				deployment: ["create"],
 			});
 			const application = await findApplicationById(input.applicationId);
+			if (application.sourceType !== "drop") {
+				await assertElevatedMember(
+					ctx,
+					"Only organization owners and admins can redeploy non-upload sources. Members redeploy uploaded code only.",
+				);
+			}
 			const gate = await checkDeployGate(application);
 			if (!gate.allowed) {
 				throw new TRPCError({
@@ -604,6 +613,7 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			await assertSourceTypeAllowed(ctx, "github");
 			await assertServiceCredentialAccess(ctx.session, input);
 			await assertRepositorySourceAllowed(
 				{ ...input, sourceType: "github" },
@@ -636,6 +646,7 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			await assertSourceTypeAllowed(ctx, "gitlab");
 			await assertServiceCredentialAccess(ctx.session, input);
 			await assertRepositorySourceAllowed(
 				{ ...input, sourceType: "gitlab" },
@@ -668,6 +679,7 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			await assertSourceTypeAllowed(ctx, "bitbucket");
 			await assertServiceCredentialAccess(ctx.session, input);
 			await assertRepositorySourceAllowed(
 				{ ...input, sourceType: "bitbucket" },
@@ -699,6 +711,7 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			await assertSourceTypeAllowed(ctx, "gitea");
 			await assertServiceCredentialAccess(ctx.session, input);
 			await assertRepositorySourceAllowed(
 				{ ...input, sourceType: "gitea" },
@@ -729,6 +742,7 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			await assertSourceTypeAllowed(ctx, "azure-devops");
 			await assertServiceCredentialAccess(ctx.session, input);
 			await updateApplication(input.applicationId, {
 				azureDevopsProject: input.azureDevopsProject,
@@ -754,7 +768,7 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
-			await assertElevatedMember(ctx);
+			await assertSourceTypeAllowed(ctx, "docker");
 			await updateApplication(input.applicationId, {
 				dockerImage: input.dockerImage,
 				username: input.username,
@@ -777,6 +791,7 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			await assertSourceTypeAllowed(ctx, "git");
 			await assertServiceCredentialAccess(ctx.session, input);
 			await updateApplication(input.applicationId, {
 				customGitBranch: input.customGitBranch,
@@ -877,7 +892,11 @@ export const applicationRouter = createTRPCRouter({
 				service: ["create"],
 			});
 			if (input.dockerImage !== undefined || input.sourceType !== undefined) {
-				await assertElevatedMember(ctx);
+				await assertSourceTypeAllowed(
+					ctx,
+					input.sourceType ??
+						(await findApplicationById(input.applicationId)).sourceType,
+				);
 			}
 			await assertServiceCredentialAccess(ctx.session, input);
 			await assertRepositorySourceAllowed(
@@ -990,6 +1009,12 @@ export const applicationRouter = createTRPCRouter({
 				deployment: ["create"],
 			});
 			const application = await findApplicationById(input.applicationId);
+			if (application.sourceType !== "drop") {
+				await assertElevatedMember(
+					ctx,
+					"Only organization owners and admins can deploy non-upload sources. Members deploy uploaded code only.",
+				);
+			}
 			const gate = await checkDeployGate(application);
 			if (!gate.allowed) {
 				throw new TRPCError({

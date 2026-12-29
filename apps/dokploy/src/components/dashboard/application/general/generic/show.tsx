@@ -51,7 +51,13 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 	const { mutateAsync: disconnectGitProvider } =
 		api.application.disconnectGitProvider.useMutation();
 	const { data: permissions } = api.user.getPermissions.useQuery();
+	const { data: currentUser } = api.user.get.useQuery();
 	const canEdit = !!permissions?.service.create;
+	const isElevated =
+		currentUser?.role === "owner" || currentUser?.role === "admin";
+	const availableKinds = isElevated
+		? KINDS
+		: KINDS.filter((k) => k.value === "drop");
 
 	const sourceType = application?.sourceType;
 	const summary = !application
@@ -65,6 +71,10 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 	const [editing, setEditing] = useState(false);
 	const [kind, setKind] = useState<Kind>("repository");
 	const [provider, setProvider] = useState<RepoProvider>("github");
+
+	const effectiveKind = availableKinds.some((k) => k.value === kind)
+		? kind
+		: (availableKinds[0]?.value ?? "drop");
 
 	useEffect(() => {
 		if (!sourceType) return;
@@ -129,7 +139,11 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 	return (
 		<div className="flex flex-col gap-4 rounded-lg border p-4">
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<SourceKindTabs value={kind} options={KINDS} onChange={setKind} />
+				<SourceKindTabs
+					value={effectiveKind}
+					options={availableKinds}
+					onChange={setKind}
+				/>
 				{summary && (
 					<button
 						type="button"
@@ -140,7 +154,7 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 					</button>
 				)}
 			</div>
-			{kind === "repository" && (
+			{effectiveKind === "repository" && (
 				<>
 					<RepoProviderSelect
 						value={activeProvider}
@@ -167,10 +181,12 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 					)}
 				</>
 			)}
-			{kind === "docker" && (
+			{effectiveKind === "docker" && (
 				<SaveDockerProvider applicationId={applicationId} />
 			)}
-			{kind === "drop" && <SaveDragNDrop applicationId={applicationId} />}
+			{effectiveKind === "drop" && (
+				<SaveDragNDrop applicationId={applicationId} />
+			)}
 		</div>
 	);
 };

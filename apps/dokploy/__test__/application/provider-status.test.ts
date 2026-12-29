@@ -5,6 +5,8 @@ const mockUpdateApplication = vi.hoisted(() => vi.fn());
 vi.mock("@dokploy/server/services/permission", () => {
 	return {
 		checkServicePermissionAndAccess: vi.fn(async () => undefined),
+		assertElevatedMember: vi.fn(async () => undefined),
+		assertSourceTypeAllowed: vi.fn(async () => undefined),
 	};
 });
 

@@ -244,8 +244,8 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 									>
 										{finding.severity}
 									</span>{" "}
-									<span className="font-mono text-xs">{finding.file}</span>{" "}
-									— {finding.reason}
+									<span className="font-mono text-xs">{finding.file}</span> —{" "}
+									{finding.reason}
 								</li>
 							))}
 						</ul>

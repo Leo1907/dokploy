@@ -790,7 +790,10 @@ const findPrincipals = async ({ user, session }: PermissionCtx) => {
 // Some capabilities are dangerous enough that regular members must not reach
 // them even with granted service permissions — running arbitrary prebuilt
 // images bypasses the code review gate entirely.
-export const assertElevatedMember = async (ctx: PermissionCtx) => {
+export const assertElevatedMember = async (
+	ctx: PermissionCtx,
+	message?: string,
+) => {
 	const principals = await findPrincipals(ctx);
 	const elevated = principals.some(
 		(principal) => principal.role === "owner" || principal.role === "admin",
@@ -799,7 +802,21 @@ export const assertElevatedMember = async (ctx: PermissionCtx) => {
 		throw new TRPCError({
 			code: "FORBIDDEN",
 			message:
+				message ??
 				"Only organization owners and admins can run prebuilt docker images",
 		});
 	}
+};
+
+// Members get exactly one code path: uploading a zip that goes through the
+// review gate. Git providers and prebuilt images are operator territory.
+export const assertSourceTypeAllowed = async (
+	ctx: PermissionCtx,
+	sourceType: string,
+) => {
+	if (sourceType === "drop") return;
+	await assertElevatedMember(
+		ctx,
+		`Only organization owners and admins can use the "${sourceType}" source. Members can only upload code.`,
+	);
 };

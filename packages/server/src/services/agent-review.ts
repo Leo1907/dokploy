@@ -1,11 +1,11 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path, { join } from "node:path";
-import { createHash } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
 import { paths } from "@dokploy/server/constants";
 import { db } from "@dokploy/server/db";
 import { codeReviews } from "@dokploy/server/db/schema";
 import type { AgentReviewFinding } from "@dokploy/server/db/schema/code-review";
+import { and, desc, eq } from "drizzle-orm";
 
 // The scanner reads attacker-controlled files, so cap the work per review.
 const SCAN_MAX_FILES = 2000;
@@ -43,12 +43,18 @@ const SECRET_PATTERNS: Array<{ rule: string; re: RegExp }> = [
 	},
 ];
 
-const DOCKERFILE_RULES: Array<{ rule: string; severity: "critical" | "warning"; re: RegExp; reason: string }> = [
+const DOCKERFILE_RULES: Array<{
+	rule: string;
+	severity: "critical" | "warning";
+	re: RegExp;
+	reason: string;
+}> = [
 	{
 		rule: "run-remote-script",
 		severity: "critical",
 		re: /curl[^|]*\|\s*(ba)?sh|wget[^|]*\|\s*(ba)?sh/i,
-		reason: "Downloads and pipes a remote script straight into a shell — arbitrary code execution at build time",
+		reason:
+			"Downloads and pipes a remote script straight into a shell — arbitrary code execution at build time",
 	},
 	{
 		rule: "reverse-shell",
@@ -66,22 +72,30 @@ const DOCKERFILE_RULES: Array<{ rule: string; severity: "critical" | "warning"; 
 		rule: "obfuscation",
 		severity: "warning",
 		re: /base64\s+(-d|--decode)|openssl\s+enc\s+-d/i,
-		reason: "Decodes obfuscated content during the build — common malware packing",
+		reason:
+			"Decodes obfuscated content during the build — common malware packing",
 	},
 	{
 		rule: "remote-fetch",
 		severity: "warning",
 		re: /^ADD\s+https?:\/\//im,
-		reason: "ADD pulls a remote file into the image — prefer verified downloads in RUN with checksum checks",
+		reason:
+			"ADD pulls a remote file into the image — prefer verified downloads in RUN with checksum checks",
 	},
 ];
 
-const MANIFEST_RULES: Array<{ rule: string; severity: "critical" | "warning"; re: RegExp; reason: string }> = [
+const MANIFEST_RULES: Array<{
+	rule: string;
+	severity: "critical" | "warning";
+	re: RegExp;
+	reason: string;
+}> = [
 	{
 		rule: "lifecycle-script",
 		severity: "warning",
 		re: /"(pre|post)?install"\s*:\s*"(?!.*(tsc|build|prepare))/,
-		reason: "Package manifest runs an install lifecycle script — scripts execute automatically during npm/yarn install",
+		reason:
+			"Package manifest runs an install lifecycle script — scripts execute automatically during npm/yarn install",
 	},
 	{
 		rule: "remote-install",
@@ -148,7 +162,10 @@ const scanManifest = (file: string, content: string): AgentReviewFinding[] => {
 	return findings;
 };
 
-const scanDockerfile = (file: string, content: string): AgentReviewFinding[] => {
+const scanDockerfile = (
+	file: string,
+	content: string,
+): AgentReviewFinding[] => {
 	const findings: AgentReviewFinding[] = [];
 	for (const line of content.split("\n")) {
 		for (const rule of DOCKERFILE_RULES) {
@@ -165,7 +182,9 @@ const scanDockerfile = (file: string, content: string): AgentReviewFinding[] => 
 	return findings;
 };
 
-const scanCodeDirectory = async (dir: string): Promise<AgentReviewFinding[]> => {
+const scanCodeDirectory = async (
+	dir: string,
+): Promise<AgentReviewFinding[]> => {
 	const findings: AgentReviewFinding[] = [];
 	let scanned = 0;
 
@@ -201,7 +220,8 @@ const scanCodeDirectory = async (dir: string): Promise<AgentReviewFinding[]> => 
 					file: relPath,
 					severity: "critical",
 					rule: "committed-secret-file",
-					reason: "Credential or key material committed inside the uploaded code",
+					reason:
+						"Credential or key material committed inside the uploaded code",
 				});
 			}
 			let stat;
