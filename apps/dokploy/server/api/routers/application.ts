@@ -3,7 +3,6 @@ import {
 	assertRepositorySourceAllowed,
 	assertResourceLimitsWrite,
 	assertServiceCredentialAccess,
-	checkDeployGate,
 	clearOldDeployments,
 	computeApplicationCodeHash,
 	createApplication,
@@ -21,6 +20,7 @@ import {
 	findProjectById,
 	generateTraefikMeDomain,
 	getAccessibleServerIds,
+	getApprovedCodeReviewForHash,
 	getContainerLogs,
 	getForwardAuthSettings,
 	getHighAvailabilityReplicas,
@@ -79,7 +79,7 @@ import {
 	protectedProcedure,
 	requireSensitiveVerification,
 } from "@/server/api/trpc";
-import { audit } from "@/server/api/utils/audit";
+import { audit, type AuditCtx } from "@/server/api/utils/audit";
 import {
 	apiCreateApplication,
 	apiDeployApplication,
@@ -111,6 +111,106 @@ import {
 	myQueue,
 } from "@/server/queues/queueSetup";
 import { cancelDeployment, deploy } from "@/server/utils/deploy";
+
+// Members never click "review": when a drop deployment targets code that has
+// no approved review yet, the review runs in the background and the deploy
+// is queued automatically once the reviewer approves it.
+const getOrCreatePendingReview = async (
+	applicationId: string,
+	codeHash: string,
+) => {
+	const latest = await getLatestCodeReview(applicationId);
+	if (
+		latest &&
+		latest.codeHash === codeHash &&
+		(latest.status === "pending" || latest.status === "running")
+	) {
+		return latest;
+	}
+	return createPendingCodeReview(applicationId, codeHash, {
+		fileCount: 0,
+		totalBytes: 0,
+	});
+};
+
+const proceedWithDropDeploy = async ({
+	application,
+	ctx,
+	jobData,
+	auditAction,
+}: {
+	application: Awaited<ReturnType<typeof findApplicationById>>;
+	ctx: AuditCtx;
+	jobData: DeploymentJob;
+	auditAction: "deploy" | "rebuild";
+}): Promise<
+	{ status: "queued" } | { status: "reviewing"; codeReviewId: string }
+> => {
+	if (application.sourceType !== "drop") {
+		return { status: "queued" };
+	}
+	const codeHash = await computeApplicationCodeHash(application);
+	const approved = await getApprovedCodeReviewForHash(
+		application.applicationId,
+		codeHash,
+	);
+	if (approved) {
+		return { status: "queued" };
+	}
+	const review = await getOrCreatePendingReview(
+		application.applicationId,
+		codeHash,
+	);
+	if (review.status === "running") {
+		return { status: "reviewing", codeReviewId: review.codeReviewId };
+	}
+	await setCodeReviewRunning(review.codeReviewId);
+	const reviewId = review.codeReviewId;
+	void (async () => {
+		try {
+			const result = await runAgentReview({
+				appName: application.appName,
+				name: application.name,
+			});
+			await updateCodeReviewResult(reviewId, result, codeHash);
+			if (result.verdict === "approved") {
+				if (IS_CLOUD && application.serverId) {
+					deploy(jobData).catch((error) => {
+						console.error("Background deployment failed:", error);
+					});
+				} else {
+					await myQueue.add(
+						"deployments",
+						{ ...jobData },
+						{
+							removeOnComplete: true,
+							removeOnFail: true,
+						},
+					);
+				}
+				await audit(ctx, {
+					action: auditAction,
+					resourceType: "application",
+					resourceId: application.applicationId,
+					resourceName: application.appName,
+				});
+			}
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			await updateCodeReviewResult(
+				reviewId,
+				{
+					verdict: "rejected",
+					summary: `Review failed: ${message}`,
+					findings: [],
+					engine: "heuristic",
+				},
+				codeHash,
+			);
+		}
+	})();
+	return { status: "reviewing", codeReviewId: review.codeReviewId };
+};
 
 export const applicationRouter = createTRPCRouter({
 	create: protectedProcedure
@@ -520,13 +620,6 @@ export const applicationRouter = createTRPCRouter({
 					"Only organization owners and admins can redeploy non-upload sources. Members redeploy uploaded code only.",
 				);
 			}
-			const gate = await checkDeployGate(application);
-			if (!gate.allowed) {
-				throw new TRPCError({
-					code: "PRECONDITION_FAILED",
-					message: gate.reason,
-				});
-			}
 			const jobData: DeploymentJob = {
 				applicationId: input.applicationId,
 				titleLog: input.title || "Rebuild deployment",
@@ -536,6 +629,15 @@ export const applicationRouter = createTRPCRouter({
 				server: !!application.serverId,
 				serverId: application.serverId ?? undefined,
 			};
+			const outcome = await proceedWithDropDeploy({
+				application,
+				ctx,
+				jobData,
+				auditAction: "rebuild",
+			});
+			if (outcome.status === "reviewing") {
+				return outcome;
+			}
 
 			if (IS_CLOUD && application.serverId) {
 				deploy(jobData).catch((error) => {
@@ -547,7 +649,7 @@ export const applicationRouter = createTRPCRouter({
 					resourceId: application.applicationId,
 					resourceName: application.appName,
 				});
-				return true;
+				return { status: "queued" };
 			}
 			await myQueue.add(
 				"deployments",
@@ -563,6 +665,7 @@ export const applicationRouter = createTRPCRouter({
 				resourceId: application.applicationId,
 				resourceName: application.appName,
 			});
+			return { status: "queued" };
 		}),
 	saveEnvironment: protectedProcedure
 		.input(apiSaveEnvironmentVariables)
@@ -1038,13 +1141,6 @@ export const applicationRouter = createTRPCRouter({
 					"Only organization owners and admins can deploy non-upload sources. Members deploy uploaded code only.",
 				);
 			}
-			const gate = await checkDeployGate(application);
-			if (!gate.allowed) {
-				throw new TRPCError({
-					code: "PRECONDITION_FAILED",
-					message: gate.reason,
-				});
-			}
 			const jobData: DeploymentJob = {
 				applicationId: input.applicationId,
 				titleLog: input.title || "Manual deployment",
@@ -1054,6 +1150,15 @@ export const applicationRouter = createTRPCRouter({
 				server: !!application.serverId,
 				serverId: application.serverId ?? undefined,
 			};
+			const outcome = await proceedWithDropDeploy({
+				application,
+				ctx,
+				jobData,
+				auditAction: "deploy",
+			});
+			if (outcome.status === "reviewing") {
+				return outcome;
+			}
 			if (IS_CLOUD && application.serverId) {
 				deploy(jobData).catch((error) => {
 					console.error("Background deployment failed:", error);
@@ -1064,7 +1169,7 @@ export const applicationRouter = createTRPCRouter({
 					resourceId: application.applicationId,
 					resourceName: application.appName,
 				});
-				return true;
+				return { status: "queued" };
 			}
 			await myQueue.add(
 				"deployments",
@@ -1080,6 +1185,7 @@ export const applicationRouter = createTRPCRouter({
 				resourceId: application.applicationId,
 				resourceName: application.appName,
 			});
+			return { status: "queued" };
 		}),
 
 	cleanQueues: protectedProcedure

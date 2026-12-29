@@ -60,9 +60,25 @@ export const ServiceActions = ({
 		label: string,
 		action: () => Promise<unknown> | undefined,
 	) => {
-		await action()
-			?.then(() => toast.success(`${label} requested`))
-			.catch((error: Error) => toast.error(error.message));
+		const result = await action()
+			?.then((value) => ({ resolved: true as const, value }))
+			.catch((error: Error) => {
+				toast.error(error.message);
+				return { resolved: false as const };
+			});
+		const reviewing =
+			result?.resolved &&
+			result.value &&
+			typeof result.value === "object" &&
+			"status" in result.value &&
+			result.value.status === "reviewing";
+		if (result?.resolved && reviewing) {
+			toast.info(
+				"Code review is running — the deploy starts automatically when approved",
+			);
+		} else if (result?.resolved) {
+			toast.success(`${label} requested`);
+		}
 		await Promise.all([
 			utils.environment.one.invalidate(),
 			utils[service.type].one.invalidate(),

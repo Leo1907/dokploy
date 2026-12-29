@@ -62,8 +62,13 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 	const { mutateAsync, isPending } =
 		api.application.dropDeployment.useMutation();
 
-	const reviewQuery = api.application.getCodeReview.useQuery({ applicationId });
-	const runReview = api.application.runCodeReview.useMutation();
+	const reviewQuery = api.application.getCodeReview.useQuery(
+		{ applicationId },
+		{
+			refetchInterval: (query) =>
+				query.state.data?.status === "running" ? 3000 : false,
+		},
+	);
 
 	const form = useForm({
 		defaultValues: { dropBuildPath: "" },
@@ -90,7 +95,9 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 
 		await mutateAsync(formData)
 			.then(async () => {
-				toast.success("Code uploaded — run the review before deploying");
+				toast.success(
+					"Code uploaded — deploying will review and start automatically",
+				);
 				await refetch();
 				await reviewQuery.refetch();
 			})
@@ -186,36 +193,7 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 				</div>
 
 				<div className="rounded-lg border p-4 space-y-3">
-					<div className="flex items-center justify-between gap-4">
-						<div className="flex items-center gap-2 min-w-0">
-							<StatusBadge status={review?.status} />
-						</div>{" "}
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							className="w-fit"
-							isLoading={runReview.isPending}
-							disabled={runReview.isPending}
-							onClick={async () => {
-								try {
-									const result = await runReview.mutateAsync({
-										applicationId,
-									});
-									if (result.verdict === "approved") {
-										toast.success(result.summary);
-									} else {
-										toast.error(result.summary);
-									}
-									await reviewQuery.refetch();
-								} catch {
-									toast.error("Code review failed");
-								}
-							}}
-						>
-							Review code
-						</Button>
-					</div>
+					<StatusBadge status={review?.status} />
 
 					<p className="text-xs text-muted-foreground">
 						Build tool:{" "}
@@ -224,6 +202,11 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 							: data?.buildType === "dockerfile"
 								? "Dockerfile (docker build)"
 								: `${data?.buildType} — switches to Dockerfile automatically on upload`}
+					</p>
+
+					<p className="text-xs text-muted-foreground">
+						Deploying runs the code review automatically — when it approves, the
+						deploy starts by itself.
 					</p>
 
 					{review?.summary && (
