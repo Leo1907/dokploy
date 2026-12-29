@@ -786,3 +786,20 @@ const findPrincipals = async ({ user, session }: PermissionCtx) => {
 	const apiKeyMember = getApiKeyMember(user.id, session.activeOrganizationId);
 	return apiKeyMember ? [owner, apiKeyMember] : [owner];
 };
+
+// Some capabilities are dangerous enough that regular members must not reach
+// them even with granted service permissions — running arbitrary prebuilt
+// images bypasses the code review gate entirely.
+export const assertElevatedMember = async (ctx: PermissionCtx) => {
+	const principals = await findPrincipals(ctx);
+	const elevated = principals.some(
+		(principal) => principal.role === "owner" || principal.role === "admin",
+	);
+	if (!elevated) {
+		throw new TRPCError({
+			code: "FORBIDDEN",
+			message:
+				"Only organization owners and admins can run prebuilt docker images",
+		});
+	}
+};

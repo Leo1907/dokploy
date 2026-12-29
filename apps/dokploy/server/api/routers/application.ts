@@ -53,6 +53,7 @@ import { db } from "@dokploy/server/db";
 import { canEditDeployGitSource } from "@dokploy/server/services/git-provider";
 import {
 	addNewService,
+	assertElevatedMember,
 	assertNoTraefikLabels,
 	checkEnvironmentAccess,
 	checkServiceAccess,
@@ -753,6 +754,7 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			await assertElevatedMember(ctx);
 			await updateApplication(input.applicationId, {
 				dockerImage: input.dockerImage,
 				username: input.username,
@@ -874,6 +876,9 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			if (input.dockerImage !== undefined || input.sourceType !== undefined) {
+				await assertElevatedMember(ctx);
+			}
 			await assertServiceCredentialAccess(ctx.session, input);
 			await assertRepositorySourceAllowed(
 				input,
