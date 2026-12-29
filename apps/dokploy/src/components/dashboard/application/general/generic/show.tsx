@@ -53,6 +53,7 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 	const { data: permissions } = api.user.getPermissions.useQuery();
 	const { data: currentUser } = api.user.get.useQuery();
 	const canEdit = !!permissions?.service.create;
+	const canUploadZip = !!permissions?.deployment.create;
 	const isElevated =
 		currentUser?.role === "owner" || currentUser?.role === "admin";
 	const availableKinds = isElevated
@@ -75,6 +76,9 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 	const effectiveKind = availableKinds.some((k) => k.value === kind)
 		? kind
 		: (availableKinds[0]?.value ?? "drop");
+	// Members without service.create can still manage their uploaded code:
+	// the drop path only needs deployment.create on the server side.
+	const canEditSource = canEdit || (canUploadZip && effectiveKind === "drop");
 
 	useEffect(() => {
 		if (!sourceType) return;
@@ -116,7 +120,7 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 		);
 	}
 
-	if (summary && (!editing || !canEdit)) {
+	if (summary && (!editing || !canEditSource)) {
 		const meta = isRepoProvider(sourceType)
 			? REPO_PROVIDERS[sourceType]
 			: KINDS.find((k) => k.value === sourceType);
@@ -125,12 +129,12 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 				icon={meta?.icon}
 				label={meta?.label ?? ""}
 				detail={summary}
-				onChange={canEdit ? () => setEditing(true) : undefined}
+				onChange={canEditSource ? () => setEditing(true) : undefined}
 			/>
 		);
 	}
 
-	if (!canEdit) {
+	if (!canEditSource) {
 		return (
 			<p className="text-sm text-muted-foreground">No source configured.</p>
 		);
