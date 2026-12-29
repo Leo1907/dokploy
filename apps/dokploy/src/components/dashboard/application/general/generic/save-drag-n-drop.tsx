@@ -189,7 +189,7 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 					<div className="flex items-center justify-between gap-4">
 						<div className="flex items-center gap-2 min-w-0">
 							<StatusBadge status={review?.status} />
-						</div>
+						</div>{" "}
 						<Button
 							type="button"
 							variant="outline"
@@ -216,6 +216,15 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 							Review code
 						</Button>
 					</div>
+
+					<p className="text-xs text-muted-foreground">
+						Build tool:{" "}
+						{data?.buildType === "static"
+							? "Static — no build step"
+							: data?.buildType === "dockerfile"
+								? "Dockerfile (docker build)"
+								: `${data?.buildType} — switches to Dockerfile automatically on upload`}
+					</p>
 
 					{review?.summary && (
 						<p className="text-sm text-muted-foreground">{review.summary}</p>

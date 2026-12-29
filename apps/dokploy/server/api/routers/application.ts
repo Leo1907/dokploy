@@ -569,24 +569,28 @@ export const applicationRouter = createTRPCRouter({
 	saveBuildType: protectedProcedure
 		.input(apiSaveBuildType)
 		.mutation(async ({ input, ctx }) => {
-			await checkServicePermissionAndAccess(ctx, input.applicationId, {
-				service: ["create"],
-			});
 			const existingApplication = await findApplicationById(
 				input.applicationId,
 			);
-			if (
+			const dropAllowedBuild =
 				existingApplication.sourceType === "drop" &&
-				!DROP_ALLOWED_BUILD_TYPES.includes(
+				DROP_ALLOWED_BUILD_TYPES.includes(
 					input.buildType as (typeof DROP_ALLOWED_BUILD_TYPES)[number],
-				)
-			) {
-				throw new TRPCError({
-					code: "BAD_REQUEST",
-					message:
-						`Build type "${input.buildType}" is not allowed for uploaded code. ` +
-						'Use "dockerfile" or "static".',
+				);
+			if (dropAllowedBuild) {
+				await checkServiceAccess(ctx, input.applicationId, "read");
+			} else {
+				await checkServicePermissionAndAccess(ctx, input.applicationId, {
+					service: ["create"],
 				});
+				if (existingApplication.sourceType === "drop") {
+					throw new TRPCError({
+						code: "BAD_REQUEST",
+						message:
+							`Build type "${input.buildType}" is not allowed for uploaded code. ` +
+							'Use "dockerfile" or "static".',
+					});
+				}
 			}
 			await updateApplication(input.applicationId, {
 				buildType: input.buildType,
@@ -1212,9 +1216,15 @@ export const applicationRouter = createTRPCRouter({
 			});
 			const app = await findApplicationById(applicationId);
 
+			const nextBuildType = DROP_ALLOWED_BUILD_TYPES.includes(
+				app.buildType as (typeof DROP_ALLOWED_BUILD_TYPES)[number],
+			)
+				? undefined
+				: "dockerfile";
 			await updateApplication(applicationId, {
 				sourceType: "drop",
 				dropBuildPath: dropBuildPath || "",
+				...(nextBuildType ? { buildType: nextBuildType } : {}),
 			});
 
 			const extraction = await unzipDrop(zipFile, app);
