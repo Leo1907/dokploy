@@ -57,11 +57,14 @@ export const runReview = async (
 	const system = buildSystemPrompt(config.maxFindings);
 	const schema = verdictJsonSchema(config.maxFindings);
 	const batches = splitIntoBatches(input.collected.files, config.batchChars);
+	console.log(
+		`[review ${input.appName}] reviewing ${batches.length} batch(es)`,
+	);
 
 	const batchFindings: Finding[] = [...input.collected.metaFindings];
 	const checkedClean = new Set<string>();
 
-	for (const batch of batches) {
+	for (const [index, batch] of batches.entries()) {
 		const text = await callResponses(config, {
 			system,
 			user: batchUserPrompt(batch),
@@ -69,6 +72,9 @@ export const runReview = async (
 			maxOutputTokens: 2000,
 			signal: input.signal,
 		});
+		console.log(
+			`[review ${input.appName}] batch ${index + 1}/${batches.length} reviewed`,
+		);
 		const { findings, checkedClean: clean } = extractFindings(
 			parseVerdictJson(text),
 		);

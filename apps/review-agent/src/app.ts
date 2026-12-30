@@ -78,7 +78,11 @@ export const createReviewAgentServer = (config: AgentConfig) => {
 		const pathname = url.pathname;
 
 		if (pathname === "/healthz") {
-			sendJson(res, 200, { ok: true, concurrency: config.concurrency });
+			sendJson(res, 200, {
+				ok: true,
+				concurrency: config.concurrency,
+				timeoutMs: config.timeoutMs,
+			});
 			return;
 		}
 

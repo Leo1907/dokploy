@@ -5,7 +5,9 @@ const config = loadConfig();
 const { server, log } = createReviewAgentServer(config);
 
 server.listen(config.port, () => {
-	log(`review-agent listening on :${config.port}`);
+	log(
+		`review-agent listening on :${config.port} timeout=${config.timeoutMs}ms concurrency=${config.concurrency}`,
+	);
 	log(`allowedRoot=${config.allowedRoot} deployment=${config.azureDeployment}`);
 });
 
