@@ -16,9 +16,9 @@ import {
 	AuthError,
 	OnboardingLayout,
 } from "~/components/layouts/onboarding-layout";
+import { SignInWithSSO } from "~/components/leo/sso/sign-in-with-sso";
 import { SignInWithGithub } from "~/components/proprietary/auth/sign-in-with-github";
 import { SignInWithGoogle } from "~/components/proprietary/auth/sign-in-with-google";
-import { SignInWithSSO } from "~/components/proprietary/sso/sign-in-with-sso";
 import { Button } from "~/components/ui/button";
 import {
 	Dialog,
@@ -75,6 +75,7 @@ export const Route = createFileRoute("/")({
 		await Promise.all([
 			context.trpc.whitelabeling.getPublic.prefetch(),
 			context.trpc.sso.showSignInWithSSO.prefetch(),
+			context.trpc.sso.listPublicProviders.prefetch(),
 		]);
 		const enforceSSO = context.isCloud
 			? false

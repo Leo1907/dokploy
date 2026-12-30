@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { ResourceLimitsSection } from "~/components/leo/resource-limits/resource-limits-settings";
+import { SsoSection } from "~/components/leo/sso/sso-section";
 import { ShowAuditLogs } from "~/components/proprietary/audit-logs/show-audit-logs";
 import { AiForm } from "./ai-form";
 import { ShowBilling } from "./billing/show-billing";
@@ -17,7 +18,6 @@ import { LicenseSection } from "./sections/license-section";
 import { LogsAndMetricsSection } from "./sections/logs-and-metrics-section";
 import { ProfileSection } from "./sections/profile-section";
 import { SessionsSection } from "./sections/sessions-section";
-import { SsoSection } from "./sections/sso-section";
 import { UsersSection } from "./sections/users-section";
 import { WebServerSection } from "./sections/web-server-section";
 import { WhitelabelingSection } from "./sections/whitelabeling-section";
