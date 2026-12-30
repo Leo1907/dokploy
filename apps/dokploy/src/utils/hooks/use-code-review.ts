@@ -23,8 +23,10 @@ export const parseReviewProgress = (
 const ACTIVE_STATUSES = new Set(["pending", "running"]);
 
 /**
- * Shared source for the review state: one query, live polling while the
- * review runs, parsed progress and a ticking elapsed label.
+ * Shared source for the review state: one query, live polling while a review
+ * runs, parsed progress and a ticking elapsed label. `running` is true only
+ * while a review is actually executing — a merely pending row (created at
+ * upload time) must never lock the deploy button.
  */
 export const useCodeReview = (applicationId?: string | null) => {
 	const query = api.application.getCodeReview.useQuery(
@@ -32,23 +34,24 @@ export const useCodeReview = (applicationId?: string | null) => {
 		{
 			enabled: !!applicationId,
 			refetchInterval: (q) =>
-				ACTIVE_STATUSES.has(q.state.data?.status ?? "") ? 3000 : false,
+				q.state.data?.status === "running" ? 3000 : false,
 		},
 	);
 	const review = query.data ?? null;
-	const active = !!review && ACTIVE_STATUSES.has(review.status);
+	const running = review?.status === "running";
+	const pending = review?.status === "pending";
 	const progress = parseReviewProgress(review?.progress);
 
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
-		if (!active) return;
+		if (!running) return;
 		setNow(Date.now());
 		const timer = setInterval(() => setNow(Date.now()), 1000);
 		return () => clearInterval(timer);
-	}, [active]);
+	}, [running]);
 
 	const elapsedSeconds =
-		active && review?.createdAt
+		running && review?.createdAt
 			? Math.max(0, Math.floor((now - Date.parse(review.createdAt)) / 1000))
 			: 0;
 	const elapsedLabel =
@@ -58,7 +61,8 @@ export const useCodeReview = (applicationId?: string | null) => {
 
 	return {
 		review,
-		active,
+		running,
+		pending,
 		progress,
 		elapsedLabel,
 		refetch: query.refetch,

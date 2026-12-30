@@ -67,7 +67,8 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 
 	const {
 		review,
-		active: reviewActive,
+		running: reviewActive,
+		pending: reviewPending,
 		progress,
 		elapsedLabel,
 		refetch: refetchReview,
@@ -207,6 +208,13 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 
 				<div className="rounded-lg border p-4 space-y-3">
 					<StatusBadge status={review?.status} />
+
+					{review?.status === "pending" && (
+						<p className="text-sm text-muted-foreground">
+							Code ready — the review starts when you press Deploy, and the
+							deploy runs by itself once it approves.
+						</p>
+					)}
 
 					{review?.status === "running" && (
 						<div className="space-y-2">

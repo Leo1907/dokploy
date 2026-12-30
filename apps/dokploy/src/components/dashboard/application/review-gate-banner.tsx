@@ -9,12 +9,12 @@ export const ReviewGateBanner = ({
 }: {
 	applicationId?: string | null;
 }) => {
-	const { review, active, progress, elapsedLabel } = useCodeReview(
+	const { review, running, pending, progress, elapsedLabel } = useCodeReview(
 		applicationId ?? null,
 	);
 	if (!review) return null;
 
-	if (active) {
+	if (running) {
 		return (
 			<div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3">
 				<div className="flex items-center gap-2 text-sm font-medium">
@@ -30,6 +30,17 @@ export const ReviewGateBanner = ({
 				<p className="text-xs text-muted-foreground">
 					{progress?.label ?? "Starting the review agent…"} · {elapsedLabel}{" "}
 					elapsed — the deploy starts automatically when the review approves.
+				</p>
+			</div>
+		);
+	}
+
+	if (pending) {
+		return (
+			<div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
+				<p className="text-sm text-muted-foreground">
+					Uploaded code is ready — pressing Deploy starts the code review, locks
+					the buttons, and deploys automatically when the review approves.
 				</p>
 			</div>
 		);

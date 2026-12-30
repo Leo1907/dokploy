@@ -46,7 +46,7 @@ export const ServicePanel = ({
 }: Props) => {
 	const { tab } = route.useSearch();
 	const navigate = route.useNavigate();
-	const { active: reviewActive } = useCodeReview(
+	const { running: reviewActive } = useCodeReview(
 		service.type === "application" ? service.id : null,
 	);
 	const visible = sections.filter((s) => !s.hidden);

@@ -45,7 +45,7 @@ export const ServiceActions = ({
 	const utils = api.useUtils();
 	const { data: permissions } = api.user.getPermissions.useQuery();
 	const { runServiceAction } = useServiceActions();
-	const { active: reviewInProgress, progress: reviewProgress } = useCodeReview(
+	const { running: reviewInProgress, progress: reviewProgress } = useCodeReview(
 		service.type === "application" ? service.id : null,
 	);
 	const redeployApplication = api.application.redeploy.useMutation();
@@ -80,6 +80,7 @@ export const ServiceActions = ({
 			toast.info(
 				"Code review is running — the deploy starts automatically when approved",
 			);
+			await utils.application.getCodeReview.invalidate();
 		} else if (result?.resolved) {
 			toast.success(`${label} requested`);
 		}
