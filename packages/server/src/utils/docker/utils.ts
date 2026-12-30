@@ -695,6 +695,11 @@ export const generateConfigContainer = (
 
 	const haveMounts = mounts && mounts.length > 0;
 	const normalizedHealthCheck = normalizeSwarmHealthCheck(healthCheckSwarm);
+	// Host-mode ports bind a node port per task: with start-first the new
+	// task races the old one for the same port and both end up stuck.
+	const hasHostPublishedPorts = (endpointSpecSwarm?.Ports ?? []).some(
+		(port) => (port.PublishMode || "host") === "host",
+	);
 
 	return {
 		...(normalizedHealthCheck && {
@@ -729,7 +734,11 @@ export const generateConfigContainer = (
 					},
 				}),
 		...(rollbackConfigSwarm
-			? { RollbackConfig: rollbackConfigSwarm }
+			? {
+					RollbackConfig: hasHostPublishedPorts
+						? { ...rollbackConfigSwarm, Order: "stop-first" as const }
+						: rollbackConfigSwarm,
+				}
 			: {
 					// default rollback config to match update config
 					RollbackConfig: {
@@ -738,12 +747,16 @@ export const generateConfigContainer = (
 					},
 				}),
 		...(updateConfigSwarm
-			? { UpdateConfig: updateConfigSwarm }
+			? {
+					UpdateConfig: hasHostPublishedPorts
+						? { ...updateConfigSwarm, Order: "stop-first" as const }
+						: updateConfigSwarm,
+				}
 			: {
 					// default config if no updateConfigSwarm provided
 					UpdateConfig: {
 						Parallelism: 1,
-						Order: "start-first",
+						Order: hasHostPublishedPorts ? "stop-first" : "start-first",
 						FailureAction: "rollback",
 					},
 				}),

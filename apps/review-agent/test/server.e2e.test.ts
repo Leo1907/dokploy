@@ -33,6 +33,7 @@ const config: AgentConfig = {
 	maxFileChars: 10_000,
 	maxTotalChars: 100_000,
 	batchChars: 30_000,
+	batchConcurrency: 1,
 	maxFindings: 10,
 	retryAttempts: 1,
 };

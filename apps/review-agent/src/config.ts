@@ -6,6 +6,7 @@ export interface AgentConfig {
 	azureApiKey: string;
 	azureDeployment: string;
 	concurrency: number;
+	batchConcurrency: number;
 	timeoutMs: number;
 	maxFiles: number;
 	maxFileChars: number;
@@ -52,6 +53,7 @@ export const loadConfig = (): AgentConfig => {
 		maxFileChars: int(process.env.AGENT_MAX_FILE_CHARS, 24_000),
 		maxTotalChars: int(process.env.AGENT_MAX_TOTAL_CHARS, 240_000),
 		batchChars: int(process.env.AGENT_BATCH_CHARS, 30_000),
+		batchConcurrency: int(process.env.AGENT_BATCH_CONCURRENCY, 3),
 		maxFindings: int(process.env.AGENT_MAX_FINDINGS, 10),
 		retryAttempts: int(process.env.AGENT_RETRY_ATTEMPTS, 4),
 	};

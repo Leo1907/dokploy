@@ -74,28 +74,68 @@ export const runReview = async (
 	const batchFindings: Finding[] = [...input.collected.metaFindings];
 	const checkedClean = new Set<string>();
 
-	for (const [index, batch] of batches.entries()) {
-		const text = await callResponses(config, {
-			system,
-			user: batchUserPrompt(batch),
-			schema,
-			maxOutputTokens: 2000,
-			signal: input.signal,
+	// Batches are independent, so they run concurrently. A batch whose model
+	// output keeps failing to parse degrades to a warning finding instead of
+	// killing the whole review.
+	const reviewOneBatch = async (index: number) => {
+		const batch = batches[index];
+		if (!batch) return;
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			try {
+				const text = await callResponses(config, {
+					system,
+					user: batchUserPrompt(batch),
+					schema,
+					maxOutputTokens: 4000,
+					signal: input.signal,
+				});
+				const { findings, checkedClean: clean } = extractFindings(
+					parseVerdictJson(text),
+				);
+				batchFindings.push(...findings);
+				for (const entry of clean) checkedClean.add(entry);
+				console.log(
+					`[review ${input.appName}] batch ${index + 1}/${batches.length} reviewed`,
+				);
+				return;
+			} catch (error) {
+				if (input.signal.aborted) throw error;
+				console.warn(
+					`[review ${input.appName}] batch ${index + 1} attempt ${attempt} failed:`,
+					error instanceof Error ? error.message : error,
+				);
+			}
+		}
+		batchFindings.push({
+			file: "-",
+			line: 0,
+			severity: "nit",
+			category: "review-incomplete",
+			message: `Batch ${index + 1} could not be reviewed after 3 attempts; its files were not checked.`,
+			smallestFix: "",
 		});
-		console.log(
-			`[review ${input.appName}] batch ${index + 1}/${batches.length} reviewed`,
-		);
-		input.onProgress?.({
-			phase: "reviewing",
-			batchesDone: index + 1,
-			batchesTotal: batches.length,
-		});
-		const { findings, checkedClean: clean } = extractFindings(
-			parseVerdictJson(text),
-		);
-		batchFindings.push(...findings);
-		for (const entry of clean) checkedClean.add(entry);
-	}
+	};
+
+	let cursor = 0;
+	let completed = 0;
+	const workerCount = Math.max(
+		1,
+		Math.min(config.batchConcurrency, batches.length),
+	);
+	const workers = Array.from({ length: workerCount }, async () => {
+		while (cursor < batches.length) {
+			const index = cursor;
+			cursor += 1;
+			await reviewOneBatch(index);
+			completed += 1;
+			input.onProgress?.({
+				phase: "reviewing",
+				batchesDone: completed,
+				batchesTotal: batches.length,
+			});
+		}
+	});
+	await Promise.all(workers);
 
 	const reviewed = new Set(input.collected.files.map((f) => f.file));
 	const notReviewed = input.collected.inventory.filter(
