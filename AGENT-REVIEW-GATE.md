@@ -75,3 +75,64 @@ là chấp nhận được với LLM review 1 lần).
 - `pnpm dokploy:setup` khởi tạo Swarm/Traefik/Postgres; `pnpm dokploy:dev` → localhost:3000.
 - Test suite trong Linux: kỳ vọng gần xanh hoàn toàn (các fail trên Windows là
   POSIX-shell/symlink, không phải bug sản phẩm).
+
+## Trạng thái triển khai (2026-12-30) — hai tầng + agent Azure ngoài
+
+Đã triển khai đúng tinh thần "v1 trước, giữ `runAgentReview()`": review giờ
+chạy **hai tầng** để tiết kiệm token:
+
+1. **Tầng 1 — scanner heuristic nội bộ** (free, không LLM): secrets, Dockerfile
+   nguy hiểm, binary, install script tải từ mạng. Có `critical` → reject ngay,
+   **không gọi LLM**.
+2. **Tầng 2 — agent Azure OpenAI ngoài** (`apps/review-agent/`, service độc lập):
+   chỉ chạy khi tầng 1 pass. Panel POST `{appName, codePath}` → agent trả `202`
+   ngay và review bằng LLM trong nền; panel **poll** `GET /api/reviews/:id` cho
+   tới verdict (trong background job đã có sẵn — không block HTTP request).
+   Findings của agent (blocker/should_fix/nit, có `file:line`, cap 10) được map
+   về shape `AgentReviewFinding` hiện có (blocker→critical, should_fix→warning,
+   nit→info).
+
+- Không cấu hình `AGENT_REVIEW_URL` → chỉ chạy tầng 1, y như trước. Env names
+  giữ nguyên: `AGENT_REVIEW_URL`, `AGENT_REVIEW_TOKEN`,
+  `AGENT_REVIEW_TIMEOUT_MS` (nên đặt 300000 với repo lớn — LLM cần thời gian),
+  `AGENT_REVIEW_FAIL_MODE` (`open` mặc định: agent chết → cho deploy; `closed`:
+  chặn). `AGENT_REVIEW_TOKEN` dùng chung hai phía (Bearer khi submit).
+- Review kẹt `running` (panel restart giữa chừng) được **reap theo tuổi** trong
+  `getOrCreatePendingReview` → áp verdict fail-mode và review lại, không chặn
+  deploy của code đó vĩnh viễn.
+- Agent: zero-dependency Node 22.6+, đọc folder code (mount read-only), không
+  bao giờ gửi `.env*`/key/pem đi, redact secret pattern trước khi gửi LLM,
+  structured output JSON schema qua Azure OpenAI v1 Responses API
+  (`{endpoint}/openai/v1/responses`, không cần `api-version`). Chi tiết:
+  `apps/review-agent/README.md`.
+- Schema/UI/queue không đổi — kết quả vẫn ghi vào bảng `code_review`
+  (`engine: "external"`), hash-skip code không đổi vẫn hoạt động.
+
+## Cài & upgrade prod (một lệnh cho cả panel + agent)
+
+```sh
+# Image: dokploy/dokploy:<TAG> (workflow release) + dokploy/review-agent:<TAG>
+# (workflow .github/workflows/review-agent.yml build khi apps/review-agent đổi)
+AGENT_TOKEN="<secret>" \
+AZURE_OPENAI_ENDPOINT="https://<resource>.openai.azure.com" \
+AZURE_OPENAI_API_KEY="<key>" \
+AZURE_OPENAI_DEPLOYMENT="gpt-4.1-mini" \
+PANEL_IMAGE="dokploy/dokploy:<TAG>" \
+AGENT_IMAGE="dokploy/review-agent:<TAG>" \
+./review-gate.sh            # hoặc: ./review-gate.sh panel | agent
+```
+
+`review-gate.sh` idempotent (lần đầu `docker service create`, sau đó
+`docker service update`); agent là service Swarm riêng trên `dokploy-network`,
+mount read-only `/etc/dokploy/applications`; panel nhận env qua
+`--env-add`. Rollback: `docker service update --rollback dokploy` /
+`docker service rm dokploy-review-agent` (agent chết → panel fail-open).
+
+## Sync với upstream (Dokploy/dokploy)
+
+Toàn bộ code mới nằm trong file riêng (`apps/review-agent/**`,
+`review-gate.sh`, workflow); các file gốc chỉ bị chạm ít dòng
+(`pnpm-workspace.yaml` +1, `Dockerfile` +1 COPY, `agent-review.ts` đổi
+`runAgentReview`, `application.ts` +reap, lockfile importer) — rebase lên
+upstream tag mới sẽ ít conflict; feature tự tắt khi thiếu env nên merge
+dở dang không làm chết prod.

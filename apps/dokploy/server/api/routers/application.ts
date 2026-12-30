@@ -31,6 +31,7 @@ import {
 	mechanizeDockerContainer,
 	readConfig,
 	readRemoteConfig,
+	reapStaleRunningReview,
 	rebalanceHighAvailability,
 	removeDeployments,
 	removeDirectoryCode,
@@ -125,7 +126,13 @@ const getOrCreatePendingReview = async (
 		latest.codeHash === codeHash &&
 		(latest.status === "pending" || latest.status === "running")
 	) {
-		return latest;
+		// A review stuck in `running` (panel restart, agent lost) would block
+		// this code forever — reap it by age and review again.
+		if (
+			!(latest.status === "running" && (await reapStaleRunningReview(latest)))
+		) {
+			return latest;
+		}
 	}
 	return createPendingCodeReview(applicationId, codeHash, {
 		fileCount: 0,

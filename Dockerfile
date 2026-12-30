@@ -12,6 +12,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs ./
 COPY patches ./patches
 COPY apps/api/package.json ./apps/api/
 COPY apps/dokploy/package.json ./apps/dokploy/
+COPY apps/review-agent/package.json ./apps/review-agent/
 COPY apps/schedules/package.json ./apps/schedules/
 COPY packages/server/package.json ./packages/server/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile

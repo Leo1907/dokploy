@@ -1,6 +1,7 @@
 packages:
   - "apps/api"
   - "apps/dokploy"
+  - "apps/review-agent"
   - "apps/schedules"
   - "packages/server"
 

@@ -262,64 +262,47 @@ const scanCodeDirectory = async (
 	return findings;
 };
 
-const callExternalReviewer = async (
-	payload: Record<string, unknown>,
-): Promise<AgentReviewResult | null> => {
-	const url = process.env.AGENT_REVIEW_URL;
-	if (!url) return null;
-	const timeoutMs = Number(process.env.AGENT_REVIEW_TIMEOUT_MS || 120_000);
-	try {
-		const response = await fetch(url, {
-			method: "POST",
-			headers: {
-				"content-type": "application/json",
-				...(process.env.AGENT_REVIEW_TOKEN
-					? { authorization: `Bearer ${process.env.AGENT_REVIEW_TOKEN}` }
-					: {}),
-			},
-			body: JSON.stringify(payload),
-			signal: AbortSignal.timeout(timeoutMs),
-		});
-		if (!response.ok) throw new Error(`status ${response.status}`);
-		const body = (await response.json()) as {
-			verdict?: string;
-			summary?: string;
-			findings?: AgentReviewFinding[];
-		};
-		if (body.verdict !== "approved" && body.verdict !== "rejected") {
-			throw new Error(`invalid verdict: ${String(body.verdict)}`);
-		}
+interface ExternalAgentFinding {
+	file: string;
+	line: number;
+	severity: "blocker" | "should_fix" | "nit";
+	category: string;
+	message: string;
+	smallestFix?: string;
+}
+
+const mapExternalFinding = (
+	finding: ExternalAgentFinding,
+): AgentReviewFinding => ({
+	file: finding.file,
+	severity:
+		finding.severity === "blocker"
+			? "critical"
+			: finding.severity === "should_fix"
+				? "warning"
+				: "info",
+	rule: finding.category || "external",
+	reason: finding.smallestFix
+		? `${finding.message} (smallest fix: ${finding.smallestFix})`
+		: finding.message,
+});
+
+const agentReviewBaseUrl = () =>
+	(process.env.AGENT_REVIEW_URL ?? "").replace(/\/+$/, "");
+
+const agentReviewTimeoutMs = () =>
+	Number(process.env.AGENT_REVIEW_TIMEOUT_MS || 120_000);
+
+const externalFailModeResult = (message: string): AgentReviewResult => {
+	const failMode = process.env.AGENT_REVIEW_FAIL_MODE || "open";
+	if (failMode === "closed") {
 		return {
-			verdict: body.verdict,
-			summary: body.summary || "External reviewer verdict",
-			findings: Array.isArray(body.findings) ? body.findings : [],
-			engine: "external",
-		};
-	} catch (error) {
-		const failMode = process.env.AGENT_REVIEW_FAIL_MODE || "open";
-		const message = error instanceof Error ? error.message : String(error);
-		if (failMode === "closed") {
-			return {
-				verdict: "rejected",
-				summary: `External reviewer unreachable (${message}) and AGENT_REVIEW_FAIL_MODE=closed`,
-				findings: [
-					{
-						file: "-",
-						severity: "critical",
-						rule: "reviewer-unreachable",
-						reason: message,
-					},
-				],
-				engine: "external",
-			};
-		}
-		return {
-			verdict: "approved",
-			summary: `External reviewer unreachable (${message}); fail-open allowed the deploy`,
+			verdict: "rejected",
+			summary: `External reviewer unavailable (${message}) and AGENT_REVIEW_FAIL_MODE=closed`,
 			findings: [
 				{
 					file: "-",
-					severity: "warning",
+					severity: "critical",
 					rule: "reviewer-unreachable",
 					reason: message,
 				},
@@ -327,6 +310,81 @@ const callExternalReviewer = async (
 			engine: "external",
 		};
 	}
+	return {
+		verdict: "approved",
+		summary: `External reviewer unavailable (${message}); fail-open allowed the deploy`,
+		findings: [
+			{
+				file: "-",
+				severity: "warning",
+				rule: "reviewer-unreachable",
+				reason: message,
+			},
+		],
+		engine: "external",
+	};
+};
+
+// The agent queues the job and answers 202 immediately; the LLM review runs
+// on the agent side and is picked up here by polling until it completes.
+const submitExternalAgentReview = async (
+	applicationName: string,
+	codePath: string,
+): Promise<string> => {
+	const response = await fetch(`${agentReviewBaseUrl()}/api/reviews`, {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			...(process.env.AGENT_REVIEW_TOKEN
+				? { authorization: `Bearer ${process.env.AGENT_REVIEW_TOKEN}` }
+				: {}),
+		},
+		body: JSON.stringify({ appName: applicationName, codePath }),
+		signal: AbortSignal.timeout(15_000),
+	});
+	if (!response.ok) throw new Error(`agent responded ${response.status}`);
+	const body = (await response.json()) as { reviewId?: string };
+	if (!body.reviewId) throw new Error("agent did not return a reviewId");
+	return body.reviewId;
+};
+
+const pollExternalAgentReview = async (
+	agentReviewId: string,
+): Promise<AgentReviewResult> => {
+	const deadline = Date.now() + agentReviewTimeoutMs();
+	while (Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, 3000));
+		const response = await fetch(
+			`${agentReviewBaseUrl()}/api/reviews/${agentReviewId}`,
+		);
+		if (response.status === 404) {
+			throw new Error("agent no longer knows this review (restarted?)");
+		}
+		if (!response.ok) throw new Error(`agent status poll ${response.status}`);
+		const body = (await response.json()) as {
+			status?: string;
+			error?: string;
+			result?: {
+				verdict?: string;
+				summary?: string;
+				findings?: ExternalAgentFinding[];
+			};
+		};
+		if (body.status === "failed") {
+			throw new Error(body.error || "agent review failed");
+		}
+		if (body.status === "completed" && body.result) {
+			return {
+				verdict: body.result.verdict === "reject" ? "rejected" : "approved",
+				summary: body.result.summary || "External AI review",
+				findings: Array.isArray(body.result.findings)
+					? body.result.findings.map(mapExternalFinding)
+					: [],
+				engine: "external",
+			};
+		}
+	}
+	throw new Error("external review timed out");
 };
 
 export const runAgentReview = async (application: {
@@ -335,14 +393,25 @@ export const runAgentReview = async (application: {
 }): Promise<AgentReviewResult> => {
 	const codeDir = getDropCodePath(application);
 	const localFindings = await scanCodeDirectory(codeDir);
-
-	const external = await callExternalReviewer({
-		applicationName: application.name || application.appName,
-		findings: localFindings,
-	});
-	if (external) return external;
-
 	const hasCritical = localFindings.some((f) => f.severity === "critical");
+
+	// Two stages: the free heuristic scanner runs first and blocks obvious
+	// threats without spending tokens; only a clean pass is escalated to the
+	// external AI agent.
+	if (process.env.AGENT_REVIEW_URL && !hasCritical) {
+		try {
+			const agentReviewId = await submitExternalAgentReview(
+				application.name || application.appName,
+				codeDir,
+			);
+			return await pollExternalAgentReview(agentReviewId);
+		} catch (error) {
+			return externalFailModeResult(
+				error instanceof Error ? error.message : String(error),
+			);
+		}
+	}
+
 	const summary = hasCritical
 		? `Rejected: ${localFindings.filter((f) => f.severity === "critical").length} critical finding(s)`
 		: localFindings.length > 0
@@ -440,6 +509,28 @@ export const setCodeReviewRunning = async (codeReviewId: string) => {
 		.update(codeReviews)
 		.set({ status: "running", updatedAt: new Date().toISOString() })
 		.where(eq(codeReviews.codeReviewId, codeReviewId));
+};
+
+/**
+ * A panel restart orphans reviews stuck in `running` — the background caller
+ * that would have finished them is gone, and the row would block every future
+ * deploy of the same code. Re-age them out with the fail-mode verdict so the
+ * code can be reviewed again.
+ */
+export const reapStaleRunningReview = async (review: {
+	codeReviewId: string;
+	status: string;
+	updatedAt: string | null;
+}): Promise<boolean> => {
+	if (review.status !== "running") return false;
+	const updatedAt = review.updatedAt
+		? Date.parse(review.updatedAt)
+		: Number.NaN;
+	if (!Number.isFinite(updatedAt)) return false;
+	if (Date.now() - updatedAt < agentReviewTimeoutMs()) return false;
+	const result = externalFailModeResult("review did not finish in time");
+	await updateCodeReviewResult(review.codeReviewId, result, null);
+	return true;
 };
 
 export const getLatestCodeReview = async (applicationId: string) => {
