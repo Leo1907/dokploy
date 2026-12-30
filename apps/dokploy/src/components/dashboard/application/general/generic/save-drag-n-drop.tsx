@@ -7,7 +7,7 @@ import {
 	ShieldQuestion,
 	TrashIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "~/components/ui/button";
@@ -21,7 +21,9 @@ import {
 	FormMessage,
 } from "~/components/ui/form";
 import { Input } from "~/components/ui/input";
+import { Progress } from "~/components/ui/progress";
 import { api } from "~/utils/api";
+import { useCodeReview } from "~/utils/hooks/use-code-review";
 import { type UploadFile, uploadFileSchema } from "~/utils/schema";
 
 interface Props {
@@ -63,16 +65,13 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 	const { mutateAsync, isPending } =
 		api.application.dropDeployment.useMutation();
 
-	const reviewQuery = api.application.getCodeReview.useQuery(
-		{ applicationId },
-		{
-			refetchInterval: (query) =>
-				query.state.data?.status === "running" ||
-				query.state.data?.status === "pending"
-					? 3000
-					: false,
-		},
-	);
+	const {
+		review,
+		active: reviewActive,
+		progress,
+		elapsedLabel,
+		refetch: refetchReview,
+	} = useCodeReview(applicationId);
 
 	const form = useForm({
 		defaultValues: { dropBuildPath: "" },
@@ -103,35 +102,14 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 					"Code uploaded — deploying will review and start automatically",
 				);
 				await refetch();
-				await reviewQuery.refetch();
+				await refetchReview();
 			})
 			.catch(() => {
 				toast.error("Error uploading the code");
 			});
 	};
 
-	const review = reviewQuery.data;
 	const findings = Array.isArray(review?.findings) ? review.findings : [];
-	const reviewActive =
-		review?.status === "pending" || review?.status === "running";
-
-	// Ticks once per second while a review runs so the elapsed time stays live.
-	const [now, setNow] = useState(() => Date.now());
-	useEffect(() => {
-		if (!reviewActive) return;
-		setNow(Date.now());
-		const timer = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(timer);
-	}, [reviewActive]);
-
-	const elapsedSeconds =
-		reviewActive && review?.createdAt
-			? Math.max(0, Math.floor((now - Date.parse(review.createdAt)) / 1000))
-			: 0;
-	const elapsedLabel =
-		elapsedSeconds >= 60
-			? `${Math.floor(elapsedSeconds / 60)}m ${elapsedSeconds % 60}s`
-			: `${elapsedSeconds}s`;
 
 	return (
 		<Form {...form}>
@@ -231,12 +209,22 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 					<StatusBadge status={review?.status} />
 
 					{review?.status === "running" && (
+						<div className="space-y-2">
+							<div className="flex items-center gap-2 text-sm">
+								<Loader2 className="size-4 animate-spin text-muted-foreground" />
+								<span>{progress?.label ?? "Review agent is starting…"}</span>
+								<span className="text-xs text-muted-foreground tabular-nums">
+									· {elapsedLabel} elapsed
+								</span>
+							</div>
+							<Progress value={progress?.percent ?? 3} className="h-1.5" />
+						</div>
+					)}
+
+					{review?.status === "pending" && (
 						<p className="flex items-center gap-2 text-sm">
 							<Loader2 className="size-4 animate-spin text-muted-foreground" />
-							<span>{review.progress || "Review agent is starting…"}</span>
-							<span className="text-xs text-muted-foreground tabular-nums">
-								· {elapsedLabel} elapsed
-							</span>
+							Queued — the review agent is starting…
 						</p>
 					)}
 

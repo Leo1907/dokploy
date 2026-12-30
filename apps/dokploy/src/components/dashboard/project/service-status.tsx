@@ -6,6 +6,10 @@ import {
 import { cn } from "~/lib/utils";
 
 const STATUS: Record<string, { label: string; dot: string }> = {
+	reviewing: {
+		label: "Reviewing code",
+		dot: "bg-amber-500 app-pulse",
+	},
 	running: {
 		label: "Deploying",
 		dot: "bg-yellow-500 app-pulse",

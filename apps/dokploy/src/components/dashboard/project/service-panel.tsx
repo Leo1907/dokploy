@@ -3,10 +3,12 @@ import copy from "copy-to-clipboard";
 import { ArrowLeft, Link2, Search } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ReviewGateBanner } from "~/components/dashboard/application/review-gate-banner";
 import { SERVICE_TYPE_OPTIONS } from "~/components/shared/service-type-icon";
 import { Button } from "~/components/ui/button";
 import { useSoloCard } from "~/hooks/use-solo-card";
 import { cn } from "~/lib/utils";
+import { useCodeReview } from "~/utils/hooks/use-code-review";
 import { ServiceActions } from "./service-actions";
 import { ServiceBadge } from "./service-badge";
 import { ServiceStatus } from "./service-status";
@@ -44,6 +46,9 @@ export const ServicePanel = ({
 }: Props) => {
 	const { tab } = route.useSearch();
 	const navigate = route.useNavigate();
+	const { active: reviewActive } = useCodeReview(
+		service.type === "application" ? service.id : null,
+	);
 	const visible = sections.filter((s) => !s.hidden);
 	const settings = visible.filter((s) => s.settings);
 	const views = visible.filter((s) => !s.settings);
@@ -115,7 +120,7 @@ export const ServicePanel = ({
 								{service.name}
 							</span>
 							<ServiceStatus
-								status={service.status}
+								status={reviewActive ? "reviewing" : service.status}
 								className="text-xs text-muted-foreground"
 							/>
 						</span>
@@ -156,6 +161,9 @@ export const ServicePanel = ({
 				{description && (
 					<p className="text-[14px] text-muted-foreground">{description}</p>
 				)}
+				<ReviewGateBanner
+					applicationId={service.type === "application" ? service.id : null}
+				/>
 				<div
 					ref={tabsRef}
 					role="tablist"

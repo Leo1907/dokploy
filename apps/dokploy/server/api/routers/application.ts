@@ -28,6 +28,7 @@ import {
 	getLatestCodeReview,
 	getWebServerSettings,
 	IS_CLOUD,
+	measureDropDirectory,
 	mechanizeDockerContainer,
 	readConfig,
 	readRemoteConfig,
@@ -118,10 +119,10 @@ import { cancelDeployment, deploy } from "@/server/utils/deploy";
 // no approved review yet, the review runs in the background and the deploy
 // is queued automatically once the reviewer approves it.
 const getOrCreatePendingReview = async (
-	applicationId: string,
+	application: { applicationId: string; appName: string },
 	codeHash: string,
 ) => {
-	const latest = await getLatestCodeReview(applicationId);
+	const latest = await getLatestCodeReview(application.applicationId);
 	if (
 		latest &&
 		latest.codeHash === codeHash &&
@@ -135,10 +136,11 @@ const getOrCreatePendingReview = async (
 			return latest;
 		}
 	}
-	return createPendingCodeReview(applicationId, codeHash, {
-		fileCount: 0,
-		totalBytes: 0,
-	});
+	return createPendingCodeReview(
+		application.applicationId,
+		codeHash,
+		await measureDropDirectory(application),
+	);
 };
 
 const proceedWithDropDeploy = async ({
@@ -165,10 +167,7 @@ const proceedWithDropDeploy = async ({
 	if (approved) {
 		return { status: "queued" };
 	}
-	const review = await getOrCreatePendingReview(
-		application.applicationId,
-		codeHash,
-	);
+	const review = await getOrCreatePendingReview(application, codeHash);
 	if (review.status === "running") {
 		return { status: "reviewing", codeReviewId: review.codeReviewId };
 	}

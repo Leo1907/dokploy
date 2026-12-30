@@ -122,6 +122,41 @@ export const getDropCodePath = (application: {
 	return join(APPLICATIONS_PATH, application.appName, "code");
 };
 
+export const measureDropDirectory = async (application: {
+	appName: string;
+	buildServerId?: string | null;
+	serverId?: string | null;
+}): Promise<{ fileCount: number; totalBytes: number }> => {
+	const dir = getDropCodePath(application);
+	let fileCount = 0;
+	let totalBytes = 0;
+	const walk = async (current: string, depth: number) => {
+		if (depth > 10) return;
+		let entries;
+		try {
+			entries = await fs.readdir(current, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const entry of entries) {
+			const full = join(current, entry.name);
+			if (entry.isDirectory()) {
+				await walk(full, depth + 1);
+			} else if (entry.isFile()) {
+				try {
+					const stats = await fs.stat(full);
+					fileCount += 1;
+					totalBytes += stats.size;
+				} catch {
+					// the file vanished mid-walk; skip it
+				}
+			}
+		}
+	};
+	await walk(dir, 0);
+	return { fileCount, totalBytes };
+};
+
 const looksBinary = (content: string) => content.includes("\0");
 
 const findDockerfiles = async (dir: string): Promise<string[]> => {
@@ -348,6 +383,30 @@ const submitExternalAgentReview = async (
 	return body.reviewId;
 };
 
+// Maps the agent's phase onto a stable percent scale so the UI can render a
+// real progress bar: collecting 5, reviewing 10-90 across batches, merging 95.
+const describeReviewProgress = (
+	phase: string | undefined,
+	batchesDone: number | undefined,
+	batchesTotal: number | undefined,
+): { label: string; percent: number } | null => {
+	if (
+		phase === "reviewing" &&
+		batchesTotal &&
+		typeof batchesDone === "number"
+	) {
+		return {
+			label: `Reviewing batch ${batchesDone}/${batchesTotal}`,
+			percent: 10 + Math.round((batchesDone / batchesTotal) * 80),
+		};
+	}
+	if (phase === "reducing") return { label: "Merging findings", percent: 95 };
+	if (phase === "collecting") {
+		return { label: "Reading uploaded code", percent: 5 };
+	}
+	return null;
+};
+
 const pollExternalAgentReview = async (
 	agentReviewId: string,
 	onProgress?: (progress: string) => void | Promise<void>,
@@ -378,17 +437,10 @@ const pollExternalAgentReview = async (
 			};
 		};
 		const { phase, batchesDone, batchesTotal } = body.progress ?? {};
-		const line =
-			phase === "reviewing" && typeof batchesTotal === "number"
-				? `Reviewing batch ${batchesDone}/${batchesTotal}`
-				: phase === "reducing"
-					? "Merging findings"
-					: phase === "collecting"
-						? "Reading uploaded code"
-						: "";
-		if (line && line !== lastProgress) {
-			lastProgress = line;
-			await onProgress?.(line);
+		const next = describeReviewProgress(phase, batchesDone, batchesTotal);
+		if (next && next.label !== lastProgress) {
+			lastProgress = next.label;
+			await onProgress?.(JSON.stringify(next));
 		}
 		if (body.status === "failed") {
 			throw new Error(body.error || "agent review failed");

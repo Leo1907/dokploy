@@ -1,4 +1,4 @@
-import { MoreHorizontal, SquareTerminal } from "lucide-react";
+import { Loader2, MoreHorizontal, SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { DockerTerminalModal } from "~/components/dashboard/settings/web-server/docker-terminal-modal";
@@ -22,6 +22,7 @@ import {
 	DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { api } from "~/utils/api";
+import { useCodeReview } from "~/utils/hooks/use-code-review";
 import { useServiceActions } from "~/utils/hooks/use-service-actions";
 import { DatabaseDeploy, isDatabaseType } from "./database-deploy";
 import { DeleteServiceDialog } from "./delete-service";
@@ -44,12 +45,9 @@ export const ServiceActions = ({
 	const utils = api.useUtils();
 	const { data: permissions } = api.user.getPermissions.useQuery();
 	const { runServiceAction } = useServiceActions();
-	const { data: review } = api.application.getCodeReview.useQuery(
-		{ applicationId: service.id },
-		{ enabled: service.type === "application" },
+	const { active: reviewInProgress, progress: reviewProgress } = useCodeReview(
+		service.type === "application" ? service.id : null,
 	);
-	const reviewInProgress =
-		!!review && (review.status === "pending" || review.status === "running");
 	const redeployApplication = api.application.redeploy.useMutation();
 	const redeployCompose = api.compose.redeploy.useMutation();
 	const reloadMutations = {
@@ -263,26 +261,37 @@ export const ServiceActions = ({
 					name={service.name}
 				/>
 			) : (
-				<DialogAction
-					title={`Deploy ${service.name}?`}
-					description="This starts a new deployment of the service."
-					onClick={() =>
-						run("Deploy", () => runServiceAction("deploy", service))
-					}
-				>
-					<Button
-						size="sm"
-						className="h-8 px-4 font-semibold"
-						disabled={reviewInProgress}
-						title={
-							reviewInProgress
-								? "Code review in progress — the deploy starts automatically when it approves"
-								: undefined
+				<div className="flex items-center gap-2">
+					{reviewInProgress && (
+						<span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+							<Loader2 className="size-3 animate-spin" />
+							Reviewing
+							{reviewProgress?.percent !== undefined
+								? ` ${reviewProgress.percent}%`
+								: "…"}
+						</span>
+					)}
+					<DialogAction
+						title={`Deploy ${service.name}?`}
+						description="This starts a new deployment of the service."
+						onClick={() =>
+							run("Deploy", () => runServiceAction("deploy", service))
 						}
 					>
-						Deploy
-					</Button>
-				</DialogAction>
+						<Button
+							size="sm"
+							className="h-8 px-4 font-semibold"
+							disabled={reviewInProgress}
+							title={
+								reviewInProgress
+									? "Code review in progress — the deploy starts automatically when it approves"
+									: undefined
+							}
+						>
+							Deploy
+						</Button>
+					</DialogAction>
+				</div>
 			)}
 			<AlertDialog
 				open={!!confirm}
