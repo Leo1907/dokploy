@@ -7,7 +7,7 @@ import {
 	ShieldQuestion,
 	TrashIcon,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "~/components/ui/button";
@@ -61,9 +61,7 @@ const StatusBadge = ({ status }: { status: string | null | undefined }) => {
 
 export const SaveDragNDrop = ({ applicationId }: Props) => {
 	const { data, refetch } = api.application.one.useQuery({ applicationId });
-
-	const { mutateAsync, isPending } =
-		api.application.dropDeployment.useMutation();
+	const { data: settings } = api.settings.getWebServerSettings.useQuery();
 
 	const {
 		review,
@@ -73,6 +71,11 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 		elapsedLabel,
 		refetch: refetchReview,
 	} = useCodeReview(applicationId);
+
+	const maxZipBytes = (settings?.dropMaxZipMb ?? 100) * 1024 * 1024;
+	const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+	const [zipError, setZipError] = useState<string | null>(null);
+	const xhrRef = useRef<XMLHttpRequest | null>(null);
 
 	const form = useForm({
 		defaultValues: { dropBuildPath: "" },
@@ -87,26 +90,65 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 		}
 	}, [data, form, form.reset, form.formState.isSubmitSuccessful]);
 	const zip = form.watch("zip");
+	const zipTooLarge = !!zip && zip instanceof File && zip.size > maxZipBytes;
+	const uploading = uploadPercent !== null;
+
+	// The client check rejects an oversized archive before any byte leaves the
+	// browser; the server re-checks everything on its own.
+	useEffect(() => {
+		if (zip instanceof File && zipTooLarge) {
+			setZipError(
+				`"${zip.name}" is ${(zip.size / 1024 / 1024).toFixed(1)}MB — the maximum is ${settings?.dropMaxZipMb ?? 100}MB`,
+			);
+		} else {
+			setZipError(null);
+		}
+	}, [zip, zipTooLarge, settings?.dropMaxZipMb]);
+
+	const uploadZip = (values: UploadFile) =>
+		new Promise<void>((resolve, reject) => {
+			const xhr = new XMLHttpRequest();
+			xhrRef.current = xhr;
+			xhr.open(
+				"POST",
+				`/api/upload/drop?applicationId=${applicationId}&dropBuildPath=${encodeURIComponent(values.dropBuildPath || "")}`,
+			);
+			xhr.upload.onprogress = (event) => {
+				if (event.lengthComputable) {
+					setUploadPercent(Math.round((event.loaded / event.total) * 100));
+				}
+			};
+			xhr.onload = () => {
+				if (xhr.status >= 200 && xhr.status < 300) {
+					resolve();
+					return;
+				}
+				let message = `Upload failed (${xhr.status})`;
+				try {
+					message = JSON.parse(xhr.responseText).message ?? message;
+				} catch {
+					// non-JSON error body
+				}
+				reject(new Error(message));
+			};
+			xhr.onerror = () => reject(new Error("Error uploading the code"));
+			xhr.send(values.zip);
+		});
 
 	const onSubmit = async (values: UploadFile) => {
-		const formData = new FormData();
-
-		formData.append("zip", values.zip);
-		formData.append("applicationId", applicationId);
-		if (values.dropBuildPath) {
-			formData.append("dropBuildPath", values.dropBuildPath);
-		}
-
-		await mutateAsync(formData)
+		setUploadPercent(0);
+		await uploadZip(values)
 			.then(async () => {
-				toast.success(
-					"Code uploaded — deploying will review and start automatically",
-				);
+				toast.success("Code uploaded — deploy to start the review");
 				await refetch();
 				await refetchReview();
 			})
-			.catch(() => {
-				toast.error("Error uploading the code");
+			.catch((error: Error) => {
+				toast.error(error.message);
+			})
+			.finally(() => {
+				setUploadPercent(null);
+				xhrRef.current = null;
 			});
 	};
 
@@ -188,8 +230,10 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 					<Button
 						type="submit"
 						className="w-fit"
-						isLoading={isPending}
-						disabled={!zip || isPending || reviewActive}
+						isLoading={uploading}
+						disabled={
+							!zip || uploading || reviewActive || zipTooLarge || !!zipError
+						}
 						title={
 							reviewActive
 								? "Upload is locked while the code review runs"
@@ -199,6 +243,19 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 						Upload
 					</Button>
 				</div>
+				<p className="text-xs text-muted-foreground">
+					Max size: {settings?.dropMaxZipMb ?? 100}MB per archive · max{" "}
+					{(settings?.dropMaxFiles ?? 20_000).toLocaleString()} files
+				</p>
+				{zipError && <p className="text-sm text-red-500">{zipError}</p>}
+				{uploading && (
+					<div className="space-y-1">
+						<Progress value={uploadPercent ?? 0} className="h-1.5" />
+						<p className="text-xs text-muted-foreground tabular-nums">
+							Uploading… {uploadPercent}%
+						</p>
+					</div>
+				)}
 				{reviewActive && (
 					<p className="text-xs text-muted-foreground">
 						Upload is locked while the review runs — it unlocks on its own when

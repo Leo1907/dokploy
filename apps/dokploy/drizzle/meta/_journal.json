@@ -1625,6 +1625,13 @@
       "when": 1798597634570,
       "tag": "0231_wide_stepford_cuckoos",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1798625551700,
+      "tag": "0232_strong_marauders",
+      "breakpoints": true
     }
   ]
 }

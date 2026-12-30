@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { UpdateDropLimits } from "~/components/dashboard/settings/web-server/update-drop-limits";
 import { UpdateServerIp } from "~/components/dashboard/settings/web-server/update-server-ip";
 import { DialogAction } from "~/components/shared/dialog-action";
 import { Button } from "~/components/ui/button";
@@ -69,6 +70,14 @@ export const ShowDokployActions = () => {
 							Update Server IP
 						</DropdownMenuItem>
 					</UpdateServerIp>
+					<UpdateDropLimits>
+						<DropdownMenuItem
+							className="cursor-pointer"
+							onSelect={(e) => e.preventDefault()}
+						>
+							Upload limits
+						</DropdownMenuItem>
+					</UpdateDropLimits>
 					<TogglePanelPort />
 
 					<DialogAction

@@ -143,6 +143,26 @@ export const settingsRouter = createTRPCRouter({
 		const { sshPrivateKey: _, agentConfig: __, ...settings } = current;
 		return settings;
 	}),
+	saveDropLimits: adminProcedure
+		.input(
+			z.object({
+				dropMaxZipMb: z.number().int().min(1).max(16_384),
+				dropMaxEntryMb: z.number().int().min(1).max(16_384),
+				dropMaxFiles: z.number().int().min(1).max(200_000),
+			}),
+		)
+		.mutation(async ({ input, ctx }) => {
+			if (IS_CLOUD) {
+				return true;
+			}
+			await updateWebServerSettings(input);
+			await audit(ctx, {
+				action: "update",
+				resourceType: "settings",
+				resourceName: "drop-limits",
+			});
+			return true;
+		}),
 	reloadServer: adminProcedure.mutation(async ({ ctx }) => {
 		if (IS_CLOUD) {
 			return true;

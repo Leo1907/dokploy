@@ -4,6 +4,7 @@ import path, { join } from "node:path";
 import { paths } from "@dokploy/server/constants";
 import type { Application } from "@dokploy/server/services/application";
 import { findServerById } from "@dokploy/server/services/server";
+import { getWebServerSettings } from "@dokploy/server/services/web-server-settings";
 import { readValidDirectory } from "@dokploy/server/wss/utils";
 import AdmZip from "adm-zip";
 import { Client, type SFTPWrapper } from "ssh2";
@@ -14,10 +15,16 @@ import {
 import { execAsyncRemote } from "../process/execAsync";
 
 // Uploaded archives are attacker-controlled input: the limits keep a hostile
-// zip from exhausting memory/disk (zip bomb) before any review can look at it.
-export const DROP_MAX_FILES = 20_000;
-export const DROP_MAX_TOTAL_BYTES = 500 * 1024 * 1024;
-export const DROP_MAX_ENTRY_BYTES = 100 * 1024 * 1024;
+// zip from exhausting memory/disk (zip bomb) before any review can look at
+// them. Caps come from the admin Settings and apply live; these constants are
+// only the fallbacks when no settings row exists yet.
+export const DROP_MAX_FILES_FALLBACK = 20_000;
+export const DROP_MAX_ZIP_MB_FALLBACK = 100;
+export const DROP_MAX_ENTRY_MB_FALLBACK = 100;
+
+// Legit archives decompress to a few times their compressed size; anything
+// above this multiple is a bomb signature no matter how the caps are set.
+const MAX_DECOMPRESSION_RATIO = 20;
 
 export interface DropExtractionResult {
 	codeHash: string;
@@ -27,6 +34,14 @@ export interface DropExtractionResult {
 
 export const unzipDrop = async (
 	zipFile: File,
+	application: Application,
+): Promise<DropExtractionResult> => {
+	const buffer = Buffer.from(await zipFile.arrayBuffer());
+	return unzipDropFromBuffer(buffer, application);
+};
+
+export const unzipDropFromBuffer = async (
+	buffer: Buffer,
 	application: Application,
 ): Promise<DropExtractionResult> => {
 	let sftp: SFTPWrapper | null = null;
@@ -43,17 +58,30 @@ export const unzipDrop = async (
 		} else {
 			await recreateDirectory(outputPath);
 		}
-		const arrayBuffer = await zipFile.arrayBuffer();
-		const buffer = Buffer.from(arrayBuffer);
+
+		// Limits come from the admin Settings and apply on every upload without
+		// a restart; the constants above only cover a missing settings row.
+		const settings = await getWebServerSettings();
+		const maxFiles = settings?.dropMaxFiles ?? DROP_MAX_FILES_FALLBACK;
+		const maxEntryBytes =
+			(settings?.dropMaxEntryMb ?? DROP_MAX_ENTRY_MB_FALLBACK) * 1024 * 1024;
+		const maxZipBytes =
+			(settings?.dropMaxZipMb ?? DROP_MAX_ZIP_MB_FALLBACK) * 1024 * 1024;
+
+		if (buffer.byteLength > maxZipBytes) {
+			throw new Error(
+				`Zip is ${(buffer.byteLength / 1024 / 1024).toFixed(0)}MB which exceeds the ${settings?.dropMaxZipMb ?? DROP_MAX_ZIP_MB_FALLBACK}MB upload limit — an admin can raise it in Settings`,
+			);
+		}
 
 		const zip = new AdmZip(buffer);
 		const zipEntries = zip
 			.getEntries()
 			.filter((entry) => !entry.entryName.startsWith("__MACOSX"));
 
-		if (zipEntries.length > DROP_MAX_FILES) {
+		if (zipEntries.length > maxFiles) {
 			throw new Error(
-				`Zip contains ${zipEntries.length} entries which exceeds the limit of ${DROP_MAX_FILES}`,
+				`Zip contains ${zipEntries.length} entries which exceeds the limit of ${maxFiles}`,
 			);
 		}
 
@@ -61,9 +89,9 @@ export const unzipDrop = async (
 			(sum, entry) => sum + Number(entry.header.size),
 			0,
 		);
-		if (totalBytes > DROP_MAX_TOTAL_BYTES) {
+		if (totalBytes > buffer.byteLength * MAX_DECOMPRESSION_RATIO) {
 			throw new Error(
-				`Zip decompresses to ${(totalBytes / 1024 / 1024).toFixed(0)}MB which exceeds the limit of ${DROP_MAX_TOTAL_BYTES / 1024 / 1024}MB`,
+				`Zip decompresses to ${(totalBytes / 1024 / 1024).toFixed(0)}MB, ${Math.round(totalBytes / buffer.byteLength)}x its compressed size — refused as a possible zip bomb`,
 			);
 		}
 
@@ -127,9 +155,9 @@ export const unzipDrop = async (
 				);
 			}
 
-			if (Number(entry.header.size) > DROP_MAX_ENTRY_BYTES) {
+			if (Number(entry.header.size) > maxEntryBytes) {
 				throw new Error(
-					`Zip entry ${filePath} is ${(Number(entry.header.size) / 1024 / 1024).toFixed(0)}MB which exceeds the per-file limit of ${DROP_MAX_ENTRY_BYTES / 1024 / 1024}MB`,
+					`Zip entry ${filePath} is ${(Number(entry.header.size) / 1024 / 1024).toFixed(0)}MB which exceeds the per-file limit of ${(maxEntryBytes / 1024 / 1024).toFixed(0)}MB — an admin can raise it in Settings`,
 				);
 			}
 

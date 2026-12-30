@@ -1333,61 +1333,6 @@ export const applicationRouter = createTRPCRouter({
 			return traefikConfig;
 		}),
 
-	dropDeployment: protectedProcedure
-		.input(
-			zfd.formData({
-				applicationId: z.string(),
-				zip: zfd.file(),
-				dropBuildPath: z
-					.string()
-					.refine(isSafeBuildPath, BUILD_PATH_MESSAGE)
-					.optional(),
-			}),
-		)
-		.mutation(async ({ input, ctx }) => {
-			const zipFile = input.zip;
-			const applicationId = input.applicationId;
-			const dropBuildPath = input.dropBuildPath ?? null;
-
-			await checkServicePermissionAndAccess(ctx, applicationId, {
-				deployment: ["create"],
-			});
-			const app = await findApplicationById(applicationId);
-
-			const nextBuildType = DROP_ALLOWED_BUILD_TYPES.includes(
-				app.buildType as (typeof DROP_ALLOWED_BUILD_TYPES)[number],
-			)
-				? undefined
-				: "dockerfile";
-			await updateApplication(applicationId, {
-				sourceType: "drop",
-				dropBuildPath: dropBuildPath || "",
-				...(nextBuildType ? { buildType: nextBuildType } : {}),
-			});
-
-			const extraction = await unzipDrop(zipFile, app);
-			const review = await createPendingCodeReview(
-				applicationId,
-				extraction.codeHash,
-				{
-					fileCount: extraction.fileCount,
-					totalBytes: extraction.totalBytes,
-				},
-			);
-			await audit(ctx, {
-				action: "create",
-				resourceType: "application",
-				resourceId: app.applicationId,
-				resourceName: app.appName,
-			});
-			return {
-				codeReviewId: review.codeReviewId,
-				codeHash: extraction.codeHash,
-				fileCount: extraction.fileCount,
-				totalBytes: extraction.totalBytes,
-			};
-		}),
-
 	runCodeReview: protectedProcedure
 		.input(apiRunCodeReview)
 		.mutation(async ({ input, ctx }) => {

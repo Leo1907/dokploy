@@ -32,6 +32,10 @@ export const webServerSettings = pgTable("webServerSettings", {
 	letsEncryptEmail: text("letsEncryptEmail"),
 	sshPrivateKey: text("sshPrivateKey"),
 	enableDockerCleanup: boolean("enableDockerCleanup").notNull().default(true),
+	// Uploaded-archive limits (admin-editable in Settings, applied live).
+	dropMaxZipMb: integer("dropMaxZipMb").notNull().default(100),
+	dropMaxEntryMb: integer("dropMaxEntryMb").notNull().default(100),
+	dropMaxFiles: integer("dropMaxFiles").notNull().default(20_000),
 	logCleanupCron: text("logCleanupCron").default("0 0 * * *"),
 	telemetryProviderIds: text("telemetryProviderIds")
 		.array()
