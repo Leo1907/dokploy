@@ -44,6 +44,12 @@ export const ServiceActions = ({
 	const utils = api.useUtils();
 	const { data: permissions } = api.user.getPermissions.useQuery();
 	const { runServiceAction } = useServiceActions();
+	const { data: review } = api.application.getCodeReview.useQuery(
+		{ applicationId: service.id },
+		{ enabled: service.type === "application" },
+	);
+	const reviewInProgress =
+		!!review && (review.status === "pending" || review.status === "running");
 	const redeployApplication = api.application.redeploy.useMutation();
 	const redeployCompose = api.compose.redeploy.useMutation();
 	const reloadMutations = {
@@ -264,7 +270,16 @@ export const ServiceActions = ({
 						run("Deploy", () => runServiceAction("deploy", service))
 					}
 				>
-					<Button size="sm" className="h-8 px-4 font-semibold">
+					<Button
+						size="sm"
+						className="h-8 px-4 font-semibold"
+						disabled={reviewInProgress}
+						title={
+							reviewInProgress
+								? "Code review in progress — the deploy starts automatically when it approves"
+								: undefined
+						}
+					>
 						Deploy
 					</Button>
 				</DialogAction>

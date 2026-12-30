@@ -48,6 +48,11 @@ export interface RunReviewInput {
 	appName: string;
 	collected: CollectedCode;
 	signal: AbortSignal;
+	onProgress?: (progress: {
+		phase: "reviewing" | "reducing";
+		batchesDone: number;
+		batchesTotal: number;
+	}) => void;
 }
 
 export const runReview = async (
@@ -60,6 +65,11 @@ export const runReview = async (
 	console.log(
 		`[review ${input.appName}] reviewing ${batches.length} batch(es)`,
 	);
+	input.onProgress?.({
+		phase: "reviewing",
+		batchesDone: 0,
+		batchesTotal: batches.length,
+	});
 
 	const batchFindings: Finding[] = [...input.collected.metaFindings];
 	const checkedClean = new Set<string>();
@@ -75,6 +85,11 @@ export const runReview = async (
 		console.log(
 			`[review ${input.appName}] batch ${index + 1}/${batches.length} reviewed`,
 		);
+		input.onProgress?.({
+			phase: "reviewing",
+			batchesDone: index + 1,
+			batchesTotal: batches.length,
+		});
 		const { findings, checkedClean: clean } = extractFindings(
 			parseVerdictJson(text),
 		);
@@ -87,6 +102,11 @@ export const runReview = async (
 		(entry) => !reviewed.has(entry),
 	);
 
+	input.onProgress?.({
+		phase: "reducing",
+		batchesDone: batches.length,
+		batchesTotal: batches.length,
+	});
 	const verdict = await reduceFindings(config, {
 		system,
 		schema,

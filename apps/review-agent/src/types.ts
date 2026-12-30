@@ -32,6 +32,14 @@ export interface ReviewRequest {
 
 export type ReviewStatus = "queued" | "running" | "completed" | "failed";
 
+export type ReviewPhase = "collecting" | "reviewing" | "reducing";
+
+export interface ReviewProgress {
+	phase: ReviewPhase;
+	batchesDone: number;
+	batchesTotal: number;
+}
+
 export interface ReviewStats {
 	files: number;
 	chars: number;
@@ -47,6 +55,7 @@ export interface ReviewJob {
 	startedAt?: string;
 	finishedAt?: string;
 	stats?: ReviewStats;
+	progress?: ReviewProgress;
 	result?: Verdict;
 	error?: string;
 }

@@ -146,6 +146,7 @@ export const createReviewAgentServer = (config: AgentConfig) => {
 				startedAt: job.startedAt,
 				finishedAt: job.finishedAt,
 				stats: job.stats,
+				progress: job.progress,
 				result: job.result,
 				error: job.error,
 			});

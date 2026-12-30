@@ -47,6 +47,7 @@ import {
 	unzipDrop,
 	updateApplication,
 	updateApplicationStatus,
+	updateCodeReviewProgress,
 	updateCodeReviewResult,
 	updateDeploymentStatus,
 	writeConfig,
@@ -80,7 +81,7 @@ import {
 	protectedProcedure,
 	requireSensitiveVerification,
 } from "@/server/api/trpc";
-import { audit, type AuditCtx } from "@/server/api/utils/audit";
+import { type AuditCtx, audit } from "@/server/api/utils/audit";
 import {
 	apiCreateApplication,
 	apiDeployApplication,
@@ -175,10 +176,16 @@ const proceedWithDropDeploy = async ({
 	const reviewId = review.codeReviewId;
 	void (async () => {
 		try {
-			const result = await runAgentReview({
-				appName: application.appName,
-				name: application.name,
-			});
+			const result = await runAgentReview(
+				{
+					appName: application.appName,
+					name: application.name,
+				},
+				{
+					onProgress: (progress) =>
+						updateCodeReviewProgress(reviewId, progress),
+				},
+			);
 			await updateCodeReviewResult(reviewId, result, codeHash);
 			if (result.verdict === "approved") {
 				if (IS_CLOUD && application.serverId) {

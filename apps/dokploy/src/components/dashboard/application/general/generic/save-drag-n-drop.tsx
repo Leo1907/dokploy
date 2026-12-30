@@ -1,12 +1,13 @@
 import { standardSchemaResolver as zodResolver } from "@hookform/resolvers/standard-schema";
 import {
 	FileArchive,
+	Loader2,
 	ShieldAlert,
 	ShieldCheck,
 	ShieldQuestion,
 	TrashIcon,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "~/components/ui/button";
@@ -66,7 +67,10 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 		{ applicationId },
 		{
 			refetchInterval: (query) =>
-				query.state.data?.status === "running" ? 3000 : false,
+				query.state.data?.status === "running" ||
+				query.state.data?.status === "pending"
+					? 3000
+					: false,
 		},
 	);
 
@@ -108,6 +112,26 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 
 	const review = reviewQuery.data;
 	const findings = Array.isArray(review?.findings) ? review.findings : [];
+	const reviewActive =
+		review?.status === "pending" || review?.status === "running";
+
+	// Ticks once per second while a review runs so the elapsed time stays live.
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		if (!reviewActive) return;
+		setNow(Date.now());
+		const timer = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(timer);
+	}, [reviewActive]);
+
+	const elapsedSeconds =
+		reviewActive && review?.createdAt
+			? Math.max(0, Math.floor((now - Date.parse(review.createdAt)) / 1000))
+			: 0;
+	const elapsedLabel =
+		elapsedSeconds >= 60
+			? `${Math.floor(elapsedSeconds / 60)}m ${elapsedSeconds % 60}s`
+			: `${elapsedSeconds}s`;
 
 	return (
 		<Form {...form}>
@@ -186,14 +210,35 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 						type="submit"
 						className="w-fit"
 						isLoading={isPending}
-						disabled={!zip || isPending}
+						disabled={!zip || isPending || reviewActive}
+						title={
+							reviewActive
+								? "Upload is locked while the code review runs"
+								: undefined
+						}
 					>
 						Upload
 					</Button>
 				</div>
+				{reviewActive && (
+					<p className="text-xs text-muted-foreground">
+						Upload is locked while the review runs — it unlocks on its own when
+						the review finishes.
+					</p>
+				)}
 
 				<div className="rounded-lg border p-4 space-y-3">
 					<StatusBadge status={review?.status} />
+
+					{review?.status === "running" && (
+						<p className="flex items-center gap-2 text-sm">
+							<Loader2 className="size-4 animate-spin text-muted-foreground" />
+							<span>{review.progress || "Review agent is starting…"}</span>
+							<span className="text-xs text-muted-foreground tabular-nums">
+								· {elapsedLabel} elapsed
+							</span>
+						</p>
+					)}
 
 					<p className="text-xs text-muted-foreground">
 						Build tool:{" "}
@@ -215,8 +260,21 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 
 					{review?.status === "approved" && (
 						<p className="text-sm text-emerald-600">
-							This code version is approved — deploy it from the Deployments
-							tab.
+							Approved — the deploy was queued automatically and shows up in the
+							Deployments tab.
+						</p>
+					)}
+
+					{review?.status === "rejected" && (
+						<p className="text-sm text-red-500">
+							Fix the findings below and upload a new zip — deploy unlocks
+							automatically.
+						</p>
+					)}
+
+					{review?.status === "error" && (
+						<p className="text-sm text-amber-500">
+							The review failed — upload and deploy are unlocked, try again.
 						</p>
 					)}
 

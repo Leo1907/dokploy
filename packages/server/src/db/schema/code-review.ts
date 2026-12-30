@@ -20,6 +20,9 @@ export const codeReviews = pgTable("code_review", {
 	status: text("status").notNull().default("pending"),
 	engine: text("engine"),
 	summary: text("summary"),
+	// Short human-readable liveness line ("reviewing 3/8 batches") refreshed by
+	// the panel while it polls the external agent, so the UI can show motion.
+	progress: text("progress"),
 	findings: jsonb("findings").$type<AgentReviewFinding[]>(),
 	createdAt: text("createdAt")
 		.notNull()

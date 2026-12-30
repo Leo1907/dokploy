@@ -1618,6 +1618,13 @@
       "when": 1798524467388,
       "tag": "0230_concerned_quentin_quire",
       "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1798597634570,
+      "tag": "0231_wide_stepford_cuckoos",
+      "breakpoints": true
     }
   ]
 }

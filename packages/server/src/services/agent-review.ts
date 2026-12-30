@@ -350,8 +350,10 @@ const submitExternalAgentReview = async (
 
 const pollExternalAgentReview = async (
 	agentReviewId: string,
+	onProgress?: (progress: string) => void | Promise<void>,
 ): Promise<AgentReviewResult> => {
 	const deadline = Date.now() + agentReviewTimeoutMs();
+	let lastProgress = "";
 	while (Date.now() < deadline) {
 		await new Promise((resolve) => setTimeout(resolve, 3000));
 		const response = await fetch(
@@ -364,12 +366,30 @@ const pollExternalAgentReview = async (
 		const body = (await response.json()) as {
 			status?: string;
 			error?: string;
+			progress?: {
+				phase?: string;
+				batchesDone?: number;
+				batchesTotal?: number;
+			};
 			result?: {
 				verdict?: string;
 				summary?: string;
 				findings?: ExternalAgentFinding[];
 			};
 		};
+		const { phase, batchesDone, batchesTotal } = body.progress ?? {};
+		const line =
+			phase === "reviewing" && typeof batchesTotal === "number"
+				? `Reviewing batch ${batchesDone}/${batchesTotal}`
+				: phase === "reducing"
+					? "Merging findings"
+					: phase === "collecting"
+						? "Reading uploaded code"
+						: "";
+		if (line && line !== lastProgress) {
+			lastProgress = line;
+			await onProgress?.(line);
+		}
 		if (body.status === "failed") {
 			throw new Error(body.error || "agent review failed");
 		}
@@ -387,10 +407,13 @@ const pollExternalAgentReview = async (
 	throw new Error("external review timed out");
 };
 
-export const runAgentReview = async (application: {
-	appName: string;
-	name?: string;
-}): Promise<AgentReviewResult> => {
+export const runAgentReview = async (
+	application: {
+		appName: string;
+		name?: string;
+	},
+	opts?: { onProgress?: (progress: string) => void | Promise<void> },
+): Promise<AgentReviewResult> => {
 	const codeDir = getDropCodePath(application);
 	const localFindings = await scanCodeDirectory(codeDir);
 	const hasCritical = localFindings.some((f) => f.severity === "critical");
@@ -404,7 +427,7 @@ export const runAgentReview = async (application: {
 				application.name || application.appName,
 				codeDir,
 			);
-			return await pollExternalAgentReview(agentReviewId);
+			return await pollExternalAgentReview(agentReviewId, opts?.onProgress);
 		} catch (error) {
 			return externalFailModeResult(
 				error instanceof Error ? error.message : String(error),
@@ -508,6 +531,16 @@ export const setCodeReviewRunning = async (codeReviewId: string) => {
 	await db
 		.update(codeReviews)
 		.set({ status: "running", updatedAt: new Date().toISOString() })
+		.where(eq(codeReviews.codeReviewId, codeReviewId));
+};
+
+export const updateCodeReviewProgress = async (
+	codeReviewId: string,
+	progress: string,
+) => {
+	await db
+		.update(codeReviews)
+		.set({ progress, updatedAt: new Date().toISOString() })
 		.where(eq(codeReviews.codeReviewId, codeReviewId));
 };
 

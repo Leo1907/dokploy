@@ -61,6 +61,7 @@ export class ReviewQueue {
 		);
 		job.status = "running";
 		job.startedAt = new Date().toISOString();
+		job.progress = { phase: "collecting", batchesDone: 0, batchesTotal: 0 };
 		try {
 			const collected = await collectCode(job.request.codePath, {
 				maxFiles: this.config.maxFiles,
@@ -81,6 +82,9 @@ export class ReviewQueue {
 				appName: job.request.appName,
 				collected,
 				signal: controller.signal,
+				onProgress: (progress) => {
+					job.progress = progress;
+				},
 			});
 
 			job.result = verdict;
