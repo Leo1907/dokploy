@@ -17,12 +17,12 @@ import {
 	resourceLimitProfile,
 	server,
 } from "@dokploy/server/db/schema";
+import { hasValidLicense } from "@dokploy/server/services/leo-license";
 import {
 	checkPermission,
 	hasPermission,
 	type PermissionCtx,
 } from "@dokploy/server/services/permission";
-import { hasValidLicense } from "@dokploy/server/services/proprietary/license-key";
 import { calculateResources } from "@dokploy/server/utils/docker/utils";
 import { getRemoteDocker } from "@dokploy/server/utils/servers/remote-docker";
 import { TRPCError } from "@trpc/server";
@@ -746,6 +746,7 @@ export const findResourceLimitServers = async (organizationId: string) => {
 		columns: { resourceLimitProfileId: true },
 	});
 	return {
+		showLocalServer: !IS_CLOUD,
 		localResourceLimitProfileId: local?.resourceLimitProfileId ?? null,
 		servers: remote,
 	};

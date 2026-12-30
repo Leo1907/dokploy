@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
+import { ResourceLimitsSection } from "~/components/leo/resource-limits/resource-limits-settings";
 import { ShowAuditLogs } from "~/components/proprietary/audit-logs/show-audit-logs";
-import { ResourceLimitsSection } from "~/components/proprietary/resource-limits/resource-limits-settings";
 import { AiForm } from "./ai-form";
 import { ShowBilling } from "./billing/show-billing";
 import { ShowBillingInvoices } from "./billing/show-billing-invoices";
