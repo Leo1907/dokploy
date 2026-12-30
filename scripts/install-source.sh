@@ -83,8 +83,42 @@ else
 	git clone --branch "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
 fi
 
+# Optional review-gate configuration; never committed (see .gitignore).
+REVIEW_ENV_FILE="$INSTALL_DIR/scripts/review-gate.env"
+if [[ -f "$REVIEW_ENV_FILE" ]]; then
+	log "loading review-gate env ($REVIEW_ENV_FILE)"
+	set -a
+	# shellcheck disable=SC1090
+	source "$REVIEW_ENV_FILE"
+	set +a
+fi
+
 log "building image from source (first run takes 10-20 minutes)"
 docker build -t "$IMAGE" "$INSTALL_DIR"
+
+REVIEW_GATE_ON=0
+if [[ -n "${AZURE_OPENAI_API_KEY:-}" && -n "${AGENT_TOKEN:-}" ]]; then
+	REVIEW_GATE_ON=1
+	log "building review agent image"
+	docker build -t leo-review-agent:latest "$INSTALL_DIR/apps/review-agent"
+
+	log "review agent service"
+	docker service rm dokploy-review-agent >/dev/null 2>&1 || true
+	AGENT_ENV_ARGS=(-e "AGENT_TOKEN=${AGENT_TOKEN}")
+	AGENT_ENV_ARGS+=(-e "AGENT_ALLOWED_ROOT=${AGENT_ALLOWED_ROOT:-/etc/dokploy/applications}")
+	AGENT_ENV_ARGS+=(-e "AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:?set AZURE_OPENAI_ENDPOINT in review-gate.env}")
+	AGENT_ENV_ARGS+=(-e "AZURE_OPENAI_API_KEY=${AZURE_OPENAI_API_KEY}")
+	AGENT_ENV_ARGS+=(-e "AZURE_OPENAI_DEPLOYMENT=${AZURE_OPENAI_DEPLOYMENT:-gpt-4.1-mini}")
+	[[ -n "${AGENT_TIMEOUT_MS:-}" ]] && AGENT_ENV_ARGS+=(-e "AGENT_TIMEOUT_MS=${AGENT_TIMEOUT_MS}")
+	docker service create \
+		--name dokploy-review-agent \
+		--replicas 1 \
+		--network dokploy-network \
+		--constraint 'node.role == manager' \
+		--mount type=bind,source=/etc/dokploy/applications,target=/etc/dokploy/applications,readonly \
+		"${AGENT_ENV_ARGS[@]}" \
+		leo-review-agent:latest >/dev/null
+fi
 
 log "secrets + state dirs"
 mkdir -p /etc/dokploy
@@ -116,6 +150,15 @@ if ! docker service inspect dokploy-postgres >/dev/null 2>&1; then
 fi
 
 log "dokploy service (app self-provisions traefik + remaining setup on first boot)"
+PANEL_ENV_ARGS=()
+if [[ "$REVIEW_GATE_ON" -eq 1 ]]; then
+	PANEL_ENV_ARGS+=(
+		--env-add "AGENT_REVIEW_URL=${AGENT_REVIEW_URL:-http://dokploy-review-agent:8080}"
+		--env-add "AGENT_REVIEW_TOKEN=${AGENT_REVIEW_TOKEN:-${AGENT_TOKEN}}"
+		--env-add "AGENT_REVIEW_TIMEOUT_MS=${AGENT_REVIEW_TIMEOUT_MS:-300000}"
+		--env-add "AGENT_REVIEW_FAIL_MODE=${AGENT_REVIEW_FAIL_MODE:-open}"
+	)
+fi
 docker service rm "$SERVICE" >/dev/null 2>&1 || true
 docker service create \
 	--name "$SERVICE" \
@@ -128,6 +171,7 @@ docker service create \
 	--secret source=dokploy_auth_secret,target=/run/secrets/dokploy_auth_secret \
 	--env POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password \
 	--env BETTER_AUTH_SECRET_FILE=/run/secrets/dokploy_auth_secret \
+	"${PANEL_ENV_ARGS[@]}" \
 	--publish published=3000,target=3000,mode=host \
 	--update-parallelism 1 \
 	--update-order stop-first \
