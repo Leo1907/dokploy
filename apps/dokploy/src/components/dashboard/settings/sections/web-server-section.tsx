@@ -1,6 +1,7 @@
 import { ShowBackups } from "~/components/dashboard/database/backups/show-backups";
 import { WebDomain } from "~/components/dashboard/settings/web-domain";
 import { WebServer } from "~/components/dashboard/settings/web-server";
+import { DropLimitsCard } from "~/components/dashboard/settings/web-server/drop-limits-card";
 import { api } from "~/utils/api";
 
 export function WebServerSection() {
@@ -10,6 +11,7 @@ export function WebServerSection() {
 		<div className="flex flex-col gap-4">
 			<WebDomain />
 			<WebServer />
+			<DropLimitsCard />
 			<ShowBackups
 				id={user?.userId ?? ""}
 				databaseType="web-server"
