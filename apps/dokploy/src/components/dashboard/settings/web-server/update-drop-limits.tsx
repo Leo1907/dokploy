@@ -29,6 +29,7 @@ const schema = z.object({
 	dropMaxZipMb: z.coerce.number().int().min(1).max(16_384),
 	dropMaxEntryMb: z.coerce.number().int().min(1).max(16_384),
 	dropMaxFiles: z.coerce.number().int().min(1).max(200_000),
+	dropMaxUploadsPerDay: z.coerce.number().int().min(1).max(100_000),
 });
 
 type Schema = z.infer<typeof schema>;
@@ -50,6 +51,7 @@ export const UpdateDropLimits = ({ children }: Props) => {
 			dropMaxZipMb: data?.dropMaxZipMb ?? 100,
 			dropMaxEntryMb: data?.dropMaxEntryMb ?? 100,
 			dropMaxFiles: data?.dropMaxFiles ?? 20_000,
+			dropMaxUploadsPerDay: data?.dropMaxUploadsPerDay ?? 10,
 		},
 		resolver: zodResolver(schema),
 	});
@@ -60,6 +62,7 @@ export const UpdateDropLimits = ({ children }: Props) => {
 				dropMaxZipMb: data.dropMaxZipMb,
 				dropMaxEntryMb: data.dropMaxEntryMb,
 				dropMaxFiles: data.dropMaxFiles,
+				dropMaxUploadsPerDay: data.dropMaxUploadsPerDay,
 			});
 		}
 	}, [data, isOpen, form, form.reset]);
@@ -139,6 +142,26 @@ export const UpdateDropLimits = ({ children }: Props) => {
 										<Input
 											type="number"
 											placeholder="20000"
+											{...field}
+											value={field.value as string}
+										/>
+									</FormControl>
+									<FormMessage />
+								</FormItem>
+							)}
+						/>
+						<FormField
+							control={form.control}
+							name="dropMaxUploadsPerDay"
+							render={({ field }) => (
+								<FormItem>
+									<FormLabel>
+										Uploads per member per day (owners and admins: unlimited)
+									</FormLabel>
+									<FormControl>
+										<Input
+											type="number"
+											placeholder="10"
 											{...field}
 											value={field.value as string}
 										/>

@@ -27,23 +27,29 @@ export const DropLimitsCard = () => {
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="px-3 sm:px-6 space-y-4 py-6 border-t">
-					<div className="grid overflow-hidden rounded-lg border sm:grid-cols-3">
-						<div className="flex flex-col gap-1.5 border-b p-4 sm:border-r sm:border-b-0">
+					<div className="grid overflow-hidden rounded-lg border sm:grid-cols-2 lg:grid-cols-4">
+						<div className="flex flex-col gap-1.5 border-b p-4 sm:border-r sm:border-b-0 lg:border-b-0">
 							<span className="app-label">Max archive size</span>
 							<span className="text-sm text-foreground">
 								{settings?.dropMaxZipMb ?? 100} MB
 							</span>
 						</div>
-						<div className="flex flex-col gap-1.5 border-b p-4 sm:border-r sm:border-b-0">
+						<div className="flex flex-col gap-1.5 border-b p-4 sm:border-r sm:border-b-0 lg:border-b-0 lg:border-r">
 							<span className="app-label">Max single file</span>
 							<span className="text-sm text-foreground">
 								{settings?.dropMaxEntryMb ?? 100} MB
 							</span>
 						</div>
-						<div className="flex flex-col gap-1.5 p-4">
+						<div className="flex flex-col gap-1.5 border-b p-4 sm:border-b-0 lg:border-b-0 lg:border-r">
 							<span className="app-label">Max files</span>
 							<span className="text-sm text-foreground">
 								{(settings?.dropMaxFiles ?? 20_000).toLocaleString()}
+							</span>
+						</div>
+						<div className="flex flex-col gap-1.5 p-4">
+							<span className="app-label">Uploads / member / day</span>
+							<span className="text-sm text-foreground">
+								{settings?.dropMaxUploadsPerDay ?? 10}
 							</span>
 						</div>
 					</div>

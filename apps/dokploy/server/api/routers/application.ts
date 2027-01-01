@@ -154,7 +154,8 @@ const proceedWithDropDeploy = async ({
 	jobData: DeploymentJob;
 	auditAction: "deploy" | "rebuild";
 }): Promise<
-	{ status: "queued" } | { status: "reviewing"; codeReviewId: string }
+	| { status: "queued"; codeHash?: string }
+	| { status: "reviewing"; codeReviewId: string }
 > => {
 	if (application.sourceType !== "drop") {
 		return { status: "queued" };
@@ -165,7 +166,7 @@ const proceedWithDropDeploy = async ({
 		codeHash,
 	);
 	if (approved) {
-		return { status: "queued" };
+		return { status: "queued", codeHash };
 	}
 	const review = await getOrCreatePendingReview(application, codeHash);
 	if (review.status === "running") {
@@ -186,6 +187,12 @@ const proceedWithDropDeploy = async ({
 				},
 			);
 			await updateCodeReviewResult(reviewId, result, codeHash);
+			await audit(ctx, {
+				action: "review",
+				resourceType: "codeReview",
+				resourceId: reviewId,
+				resourceName: `${application.appName} — ${result.verdict}, ${result.findings.length} finding(s) (${result.engine})`,
+			});
 			if (result.verdict === "approved") {
 				if (IS_CLOUD && application.serverId) {
 					deploy(jobData).catch((error) => {
@@ -205,7 +212,7 @@ const proceedWithDropDeploy = async ({
 					action: auditAction,
 					resourceType: "application",
 					resourceId: application.applicationId,
-					resourceName: application.appName,
+					resourceName: `${application.appName} (hash ${codeHash.slice(0, 8)})`,
 				});
 			}
 		} catch (error) {
@@ -220,6 +227,12 @@ const proceedWithDropDeploy = async ({
 				},
 				codeHash,
 			);
+			await audit(ctx, {
+				action: "review",
+				resourceType: "codeReview",
+				resourceId: reviewId,
+				resourceName: `${application.appName} — rejected (review failed: ${message})`,
+			});
 		}
 	})();
 	return { status: "reviewing", codeReviewId: review.codeReviewId };
@@ -660,7 +673,9 @@ export const applicationRouter = createTRPCRouter({
 					action: "rebuild",
 					resourceType: "application",
 					resourceId: application.applicationId,
-					resourceName: application.appName,
+					resourceName: outcome.codeHash
+						? `${application.appName} (hash ${outcome.codeHash.slice(0, 8)})`
+						: application.appName,
 				});
 				return { status: "queued" };
 			}
@@ -676,7 +691,9 @@ export const applicationRouter = createTRPCRouter({
 				action: "rebuild",
 				resourceType: "application",
 				resourceId: application.applicationId,
-				resourceName: application.appName,
+				resourceName: outcome.codeHash
+					? `${application.appName} (hash ${outcome.codeHash.slice(0, 8)})`
+					: application.appName,
 			});
 			return { status: "queued" };
 		}),
@@ -1180,7 +1197,9 @@ export const applicationRouter = createTRPCRouter({
 					action: "deploy",
 					resourceType: "application",
 					resourceId: application.applicationId,
-					resourceName: application.appName,
+					resourceName: outcome.codeHash
+						? `${application.appName} (hash ${outcome.codeHash.slice(0, 8)})`
+						: application.appName,
 				});
 				return { status: "queued" };
 			}
@@ -1196,7 +1215,9 @@ export const applicationRouter = createTRPCRouter({
 				action: "deploy",
 				resourceType: "application",
 				resourceId: application.applicationId,
-				resourceName: application.appName,
+				resourceName: outcome.codeHash
+					? `${application.appName} (hash ${outcome.codeHash.slice(0, 8)})`
+					: application.appName,
 			});
 			return { status: "queued" };
 		}),

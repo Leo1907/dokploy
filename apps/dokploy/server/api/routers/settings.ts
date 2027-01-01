@@ -20,6 +20,7 @@ import {
 	getDockerDiskUsage,
 	getDockerResourceType,
 	getDokployImageTag,
+	getDropUsageToday,
 	getLogCleanupStatus,
 	getPostHogKey,
 	getTraefikOverview,
@@ -149,6 +150,7 @@ export const settingsRouter = createTRPCRouter({
 				dropMaxZipMb: z.number().int().min(1).max(16_384),
 				dropMaxEntryMb: z.number().int().min(1).max(16_384),
 				dropMaxFiles: z.number().int().min(1).max(200_000),
+				dropMaxUploadsPerDay: z.number().int().min(1).max(100_000),
 			}),
 		)
 		.mutation(async ({ input, ctx }) => {
@@ -163,6 +165,18 @@ export const settingsRouter = createTRPCRouter({
 			});
 			return true;
 		}),
+	getMyDropUsage: protectedProcedure.query(async ({ ctx }) => {
+		if (IS_CLOUD) {
+			return { limit: null, usedToday: 0 };
+		}
+		const settings = await getWebServerSettings();
+		const limit = settings?.dropMaxUploadsPerDay ?? 10;
+		if (ctx.user.role !== "member") {
+			return { limit: null, usedToday: 0 };
+		}
+		const usedToday = await getDropUsageToday(ctx.user.id);
+		return { limit, usedToday };
+	}),
 	reloadServer: adminProcedure.mutation(async ({ ctx }) => {
 		if (IS_CLOUD) {
 			return true;

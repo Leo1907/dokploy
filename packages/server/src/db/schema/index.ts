@@ -51,6 +51,7 @@ export * from "./sso";
 export * from "./tag";
 export * from "./telemetry-provider";
 export * from "./transfer";
+export * from "./upload-usage";
 export * from "./user";
 export * from "./utils";
 export * from "./vault-provider";

@@ -29,6 +29,7 @@ export const ACTION_CONFIG: Record<
 	enable: { label: "Enabled", dot: "bg-green-600 dark:bg-green-500" },
 	disable: { label: "Disabled", dot: "bg-destructive" },
 	reset: { label: "Reset", dot: "bg-yellow-600 dark:bg-yellow-500" },
+	review: { label: "Reviewed", dot: "bg-violet-600 dark:bg-violet-400" },
 	login: { label: "Login", dot: "bg-muted-foreground/70" },
 	logout: { label: "Logout", dot: "bg-muted-foreground/70" },
 };
@@ -38,6 +39,7 @@ export const RESOURCE_LABELS: Record<AuditResourceType, string> = {
 	apiKey: "API Key",
 	application: "Application",
 	auditLog: "Audit Logs",
+	codeReview: "Code Review",
 	backup: "Backup",
 	billing: "Billing",
 	certificate: "Certificate",

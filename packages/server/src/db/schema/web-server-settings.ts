@@ -36,6 +36,7 @@ export const webServerSettings = pgTable("webServerSettings", {
 	dropMaxZipMb: integer("dropMaxZipMb").notNull().default(100),
 	dropMaxEntryMb: integer("dropMaxEntryMb").notNull().default(100),
 	dropMaxFiles: integer("dropMaxFiles").notNull().default(20_000),
+	dropMaxUploadsPerDay: integer("dropMaxUploadsPerDay").notNull().default(10),
 	logCleanupCron: text("logCleanupCron").default("0 0 * * *"),
 	telemetryProviderIds: text("telemetryProviderIds")
 		.array()

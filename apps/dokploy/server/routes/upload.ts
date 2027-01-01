@@ -11,6 +11,10 @@ import {
 	updateApplication,
 } from "@dokploy/server";
 import { isSafeBuildPath } from "@dokploy/server/db/schema/utils";
+import {
+	getDropUsageToday,
+	incrementDropUsage,
+} from "@dokploy/server/services/drop-usage";
 import { checkServicePermissionAndAccess } from "@dokploy/server/services/permission";
 import { nanoid } from "nanoid";
 import { createTRPCContext } from "@/server/api/trpc";
@@ -39,6 +43,14 @@ export default async function handler(
 		const url = new URL(req.url ?? "/", "http://localhost");
 		const applicationId = url.searchParams.get("applicationId");
 		const dropBuildPath = url.searchParams.get("dropBuildPath") ?? "";
+		// The raw upload carries no multipart metadata, so the client passes the
+		// file name in the query; sanitize it to a bare display name.
+		const fileName =
+			(url.searchParams.get("filename") ?? "")
+				.split(/[\\/]/)
+				.pop()
+				?.replace(/[\u0000-\u001f]/g, "")
+				.slice(0, 120) || "upload.zip";
 		if (!applicationId) {
 			sendJson(res, 400, { message: "applicationId is required" });
 			return;
@@ -59,6 +71,20 @@ export default async function handler(
 			{ deployment: ["create"] },
 		);
 
+		const settings = await getWebServerSettings();
+		const maxZipBytes = (settings?.dropMaxZipMb ?? 100) * 1024 * 1024;
+		const maxUploadsPerDay = settings?.dropMaxUploadsPerDay ?? 10;
+		const isMember = ctx.user.role === "member";
+		if (isMember) {
+			const usedToday = await getDropUsageToday(ctx.user.id);
+			if (usedToday >= maxUploadsPerDay) {
+				sendJson(res, 429, {
+					message: `Daily upload limit reached (${maxUploadsPerDay} per day) — resets daily (UTC)`,
+				});
+				return;
+			}
+		}
+
 		const app = await findApplicationById(applicationId);
 		const nextBuildType = DROP_ALLOWED_BUILD_TYPES.includes(
 			app.buildType as (typeof DROP_ALLOWED_BUILD_TYPES)[number],
@@ -70,9 +96,6 @@ export default async function handler(
 			dropBuildPath: dropBuildPath || "",
 			...(nextBuildType ? { buildType: nextBuildType } : {}),
 		});
-
-		const settings = await getWebServerSettings();
-		const maxZipBytes = (settings?.dropMaxZipMb ?? 100) * 1024 * 1024;
 
 		const tmpPath = path.join(os.tmpdir(), `drop-${nanoid()}.zip`);
 		let rejected = false;
@@ -128,6 +151,10 @@ export default async function handler(
 			},
 		);
 
+		if (isMember) {
+			await incrementDropUsage(ctx.user.id);
+		}
+
 		await audit(
 			{
 				user: ctx.user,
@@ -140,7 +167,7 @@ export default async function handler(
 				action: "create",
 				resourceType: "application",
 				resourceId: app.applicationId,
-				resourceName: app.appName,
+				resourceName: `${app.appName} — ${fileName} (${(extraction.totalBytes / 1024 / 1024).toFixed(1)}MB, ${extraction.fileCount} files)`,
 			},
 		);
 

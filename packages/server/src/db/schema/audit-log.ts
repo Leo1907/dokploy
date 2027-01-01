@@ -84,6 +84,7 @@ export const AUDIT_ACTIONS = [
 	"enable",
 	"disable",
 	"reset",
+	"review",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -140,6 +141,7 @@ export const AUDIT_RESOURCE_TYPES = [
 	"password",
 	"twoFactor",
 	"passkey",
+	"codeReview",
 ] as const;
 
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

@@ -31,6 +31,7 @@ const baseSettings: WebServerSettings = {
 	dropMaxZipMb: 100,
 	dropMaxEntryMb: 100,
 	dropMaxFiles: 20_000,
+	dropMaxUploadsPerDay: 10,
 	telemetryProviderIds: [],
 	vectorAgentOrganizationId: null,
 	s3EnvAuthOrganizationId: null,

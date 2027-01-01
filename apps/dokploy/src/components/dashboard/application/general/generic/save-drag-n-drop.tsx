@@ -62,6 +62,8 @@ const StatusBadge = ({ status }: { status: string | null | undefined }) => {
 export const SaveDragNDrop = ({ applicationId }: Props) => {
 	const { data, refetch } = api.application.one.useQuery({ applicationId });
 	const { data: settings } = api.settings.getWebServerSettings.useQuery();
+	const { data: usage } = api.settings.getMyDropUsage.useQuery();
+	const usageExhausted = !!usage?.limit && usage.usedToday >= usage.limit;
 
 	const {
 		review,
@@ -111,7 +113,7 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 			xhrRef.current = xhr;
 			xhr.open(
 				"POST",
-				`/api/upload/drop?applicationId=${applicationId}&dropBuildPath=${encodeURIComponent(values.dropBuildPath || "")}`,
+				`/api/upload/drop?applicationId=${applicationId}&dropBuildPath=${encodeURIComponent(values.dropBuildPath || "")}&filename=${encodeURIComponent(values.zip.name || "upload.zip")}`,
 			);
 			xhr.upload.onprogress = (event) => {
 				if (event.lengthComputable) {
@@ -232,12 +234,19 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 						className="w-fit"
 						isLoading={uploading}
 						disabled={
-							!zip || uploading || reviewActive || zipTooLarge || !!zipError
+							!zip ||
+							uploading ||
+							reviewActive ||
+							zipTooLarge ||
+							!!zipError ||
+							usageExhausted
 						}
 						title={
 							reviewActive
 								? "Upload is locked while the code review runs"
-								: undefined
+								: usageExhausted
+									? "Daily upload limit reached"
+									: undefined
 						}
 					>
 						Upload
@@ -246,7 +255,18 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 				<p className="text-xs text-muted-foreground">
 					Max size: {settings?.dropMaxZipMb ?? 100}MB per archive · max{" "}
 					{(settings?.dropMaxFiles ?? 20_000).toLocaleString()} files
+					{usage
+						? usage.limit
+							? ` · Uploads today: ${usage.usedToday}/${usage.limit}`
+							: " · Uploads today: unlimited"
+						: ""}
 				</p>
+				{usageExhausted && (
+					<p className="text-sm text-red-500">
+						Daily upload limit reached — resets daily (UTC). An admin can raise
+						it in Settings.
+					</p>
+				)}
 				{zipError && <p className="text-sm text-red-500">{zipError}</p>}
 				{uploading && (
 					<div className="space-y-1">
