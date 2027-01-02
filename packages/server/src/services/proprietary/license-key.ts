@@ -5,26 +5,15 @@ import {
 	user,
 } from "@dokploy/server/db/schema";
 import { and, eq } from "drizzle-orm";
+import { hasValidLicense as hasLeoLicense } from "../leo-license";
 import { getOrganizationOwnerId } from "./sso";
 
+// This fork gates enterprise features through LEO_LICENSE_REQUIRED /
+// LEO_LICENSE_KEY (services/leo-license.ts) instead of the per-user
+// enterprise flags — every proprietary gate routes through here, so the
+// switch applies to all of them at once.
 export const hasValidLicense = async (organizationId: string) => {
-	const ownerId = await getOrganizationOwnerId(organizationId);
-
-	if (!ownerId) {
-		return false;
-	}
-
-	const currentUser = await db.query.user.findFirst({
-		where: eq(user.id, ownerId),
-		columns: {
-			enableEnterpriseFeatures: true,
-			isValidEnterpriseLicense: true,
-		},
-	});
-	return !!(
-		currentUser?.enableEnterpriseFeatures &&
-		currentUser?.isValidEnterpriseLicense
-	);
+	return hasLeoLicense(organizationId);
 };
 
 export const resolveOrganizationDefaultRole = async (
