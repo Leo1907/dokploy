@@ -164,6 +164,16 @@ const proceedWithDropDeploy = async ({
 	if (approved) {
 		return { status: "queued", codeHash };
 	}
+	// The tree is byte-identical to what was already reviewed: reuse the last
+	// verdict instead of burning another review on the same code. A rejection
+	// stands until the code actually changes.
+	const latest = await getLatestCodeReview(application.applicationId);
+	if (latest && latest.codeHash === codeHash && latest.status === "rejected") {
+		throw new TRPCError({
+			code: "PRECONDITION_FAILED",
+			message: `Code unchanged since the last review — it was rejected: ${latest.summary ?? "see the findings in the Upload tab"}. Fix the findings and upload a new zip to be reviewed again.`,
+		});
+	}
 	const review = await getOrCreatePendingReview(application, codeHash);
 	if (review.status === "running") {
 		return { status: "reviewing", codeReviewId: review.codeReviewId };
