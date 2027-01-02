@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
 vi.mock("react", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react")>()),
 	useState: (initial: unknown) => [initial, vi.fn()],
+	useRef: (initial: unknown) => ({ current: initial }),
 	useEffect: (effect: () => void, deps?: readonly unknown[]) => {
 		const slot = state.slot++;
 		const previous = state.deps[slot];
@@ -21,6 +22,19 @@ vi.mock("react", async (importOriginal) => ({
 			effect();
 		}
 	},
+}));
+
+// The upload form polls the review gate, which is this fork's addition on top
+// of the upstream form; the reset tests don't exercise it.
+vi.mock("~/utils/hooks/use-code-review", () => ({
+	useCodeReview: () => ({
+		review: undefined,
+		running: false,
+		pending: false,
+		progress: undefined,
+		elapsedLabel: "",
+		refetch: vi.fn(),
+	}),
 }));
 
 vi.mock("react-hook-form", async (importOriginal) => {
