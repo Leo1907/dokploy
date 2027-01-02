@@ -1,1 +1,0 @@
-ALTER TABLE "code_review" ADD COLUMN "progress" text;
