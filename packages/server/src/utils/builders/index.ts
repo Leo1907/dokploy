@@ -177,6 +177,16 @@ export const mechanizeDockerContainer = async (
 	const authConfig = await getAuthConfig(application);
 	const docker = await getRemoteDocker(application.serverId);
 
+	// Host-mode ports bind a node port per task: with start-first the new
+	// task races the old one for the same port on the same node and both end
+	// up stuck. The ports table is the source of truth here because the app's
+	// endpointSpecSwarm can be empty on this path.
+	const hasHostPublishedPorts =
+		(EndpointSpec?.Ports ?? []).some(
+			(port) => (port.PublishMode || "host") === "host",
+		) ||
+		ports.some((port) => (port.publishMode || "host") === "host");
+
 	const settings: CreateServiceOptions = {
 		authconfig: authConfig,
 		Name: appName,
@@ -227,7 +237,10 @@ export const mechanizeDockerContainer = async (
 			},
 		},
 		Mode,
-		RollbackConfig,
+		RollbackConfig:
+			hasHostPublishedPorts && RollbackConfig
+				? { ...RollbackConfig, Order: "stop-first" as const }
+				: RollbackConfig,
 		EndpointSpec: EndpointSpec
 			? EndpointSpec
 			: {
@@ -238,7 +251,10 @@ export const mechanizeDockerContainer = async (
 						PublishedPort: port.publishedPort,
 					})),
 				},
-		UpdateConfig,
+		UpdateConfig:
+			hasHostPublishedPorts && UpdateConfig
+				? { ...UpdateConfig, Order: "stop-first" as const }
+				: UpdateConfig,
 	};
 
 	const service = docker.getService(appName);
