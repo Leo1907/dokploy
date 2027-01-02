@@ -18,6 +18,7 @@ import {
 	findFreePublishedPort,
 	findPreviewDeploymentsByApplicationId,
 	findProjectById,
+	finishRunningDeployment,
 	generateTraefikMeDomain,
 	getAccessibleServerIds,
 	getApprovedCodeReviewForHash,
@@ -45,12 +46,10 @@ import {
 	startServiceRemote,
 	stopService,
 	stopServiceRemote,
-	unzipDrop,
 	updateApplication,
 	updateApplicationStatus,
 	updateCodeReviewProgress,
 	updateCodeReviewResult,
-	updateDeploymentStatus,
 	writeConfig,
 	writeConfigRemote,
 } from "@dokploy/server";
@@ -76,7 +75,6 @@ import { TRPCError } from "@trpc/server";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { zfd } from "zod-form-data";
 import {
 	createTRPCRouter,
 	protectedProcedure,
@@ -102,9 +100,7 @@ import {
 	apiSaveGitProvider,
 	apiUpdateApplication,
 	applications,
-	BUILD_PATH_MESSAGE,
 	environments,
-	isSafeBuildPath,
 	projects,
 } from "@/server/db/schema";
 import type { DeploymentJob } from "@/server/queues/queue-types";
@@ -1477,12 +1473,7 @@ export const applicationRouter = createTRPCRouter({
 				try {
 					await updateApplicationStatus(input.applicationId, "idle");
 
-					if (application.deployments[0]) {
-						await updateDeploymentStatus(
-							application.deployments[0].deploymentId,
-							"done",
-						);
-					}
+					await finishRunningDeployment(input.applicationId, "application");
 
 					await cancelDeployment({
 						applicationId: input.applicationId,

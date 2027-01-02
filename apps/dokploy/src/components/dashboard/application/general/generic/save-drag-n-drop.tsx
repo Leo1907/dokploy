@@ -10,6 +10,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { CancelSourceButton } from "~/components/shared/source-picker";
 import { Button } from "~/components/ui/button";
 import { Dropzone } from "~/components/ui/dropzone";
 import {
@@ -90,7 +91,12 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 				dropBuildPath: data.dropBuildPath || "",
 			});
 		}
-	}, [data, form, form.reset, form.formState.isSubmitSuccessful]);
+	}, [
+		data?.applicationId,
+		form,
+		form.reset,
+		form.formState.isSubmitSuccessful,
+	]);
 	const zip = form.watch("zip");
 	const zipTooLarge = !!zip && zip instanceof File && zip.size > maxZipBytes;
 	const uploading = uploadPercent !== null;
@@ -228,7 +234,8 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 					</div>
 				</div>
 
-				<div className="flex flex-row justify-end">
+				<div className="flex flex-row justify-end gap-2">
+					<CancelSourceButton />
 					<Button
 						type="submit"
 						className="w-fit"
