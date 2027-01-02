@@ -1,0 +1,1 @@
+ALTER TABLE "port" ADD CONSTRAINT "unique_port_published_protocol" UNIQUE("publishedPort","protocol");
